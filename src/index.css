@@ -32,6 +32,43 @@
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.1);
   }
+
+  .toolbar-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5rem;
+    color: rgb(148 163 184);
+    transition: background-color 0.2s, color 0.2s;
+  }
+
+  .toolbar-button:hover {
+    background: rgba(34, 211, 238, 0.14);
+    color: rgb(103 232 249);
+  }
+
+  .toolbar-button-active {
+    background: rgba(34, 211, 238, 0.2);
+    color: rgb(103 232 249);
+  }
+
+  .toolbar-button svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .note-editor::selection {
+    background: #1e3a8a;
+    color: #ffffff;
+  }
+
+  .note-editor-graph {
+    background-color: #f8fafc;
+    background-image: linear-gradient(#cbd5e1 1px, transparent 1px), linear-gradient(90deg, #cbd5e1 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
 }
 
 /* Custom scrollbars */

@@ -1,0 +1,136 @@
+- generic [ref=e3]:
+  - generic [ref=e4]:
+    - banner:
+      - navigation [ref=e5]:
+        - button "M Mantis" [ref=e6]:
+          - generic [ref=e7]: M
+          - generic [ref=e8]: Mantis
+        - generic [ref=e9]:
+          - button "Dashboard" [ref=e10]
+          - button "Calendar" [ref=e16]
+          - button "Study Planner" [ref=e19]
+          - button "Tasks" [ref=e22]
+          - button "Habit Tracker" [ref=e26]
+          - button "Goals" [ref=e30]
+          - button "Notes" [ref=e35]
+          - button "Focus" [ref=e39]
+          - button "Analytics" [ref=e43]
+          - button "Settings" [ref=e46]
+        - generic [ref=e50]:
+          - button "Quick start focus" [ref=e51]:
+            - generic [ref=e55]: Focus
+          - button "Quick capture" [ref=e56]
+          - generic "Local DB ready" [ref=e58]
+          - button "Notifications" [ref=e61]
+  - main [ref=e65]:
+    - generic [ref=e239]:
+      - generic [ref=e241]:
+        - heading "Focus" [level=1] [ref=e242]
+        - paragraph [ref=e243]: Timestamp-based timer with local session history
+      - generic [ref=e244]:
+        - generic [ref=e246]:
+          - generic [ref=e247]:
+            - heading "Start a focus session" [level=2] [ref=e252]
+            - paragraph [ref=e253]: Choose Pomodoro or a manual stopwatch.
+          - generic [ref=e254]:
+            - generic [ref=e255]:
+              - text: Subject
+              - combobox "Subject" [ref=e256]:
+                - option "No subject" [selected]
+            - generic [ref=e257]:
+              - text: Task
+              - combobox "Task" [ref=e258]:
+                - option "No task" [selected]
+          - generic [ref=e259]:
+            - text: Activity name
+            - textbox "Activity name" [ref=e260]:
+              - /placeholder: Custom activity
+          - generic [ref=e261]:
+            - text: Notes
+            - textbox "Notes" [ref=e262]
+          - generic [ref=e263]:
+            - button "Start 25m" [ref=e264]
+            - button "Stopwatch" [ref=e268]
+            - button "Reset" [ref=e271]
+        - generic [ref=e275]:
+          - generic [ref=e276]:
+            - heading "Timer settings" [level=3] [ref=e277]
+            - generic [ref=e278]:
+              - generic [ref=e279]:
+                - text: Focus
+                - spinbutton "Focus" [ref=e280]: "25"
+              - generic [ref=e281]:
+                - text: Short break
+                - spinbutton "Short break" [ref=e282]: "5"
+              - generic [ref=e283]:
+                - text: Long break
+                - spinbutton "Long break" [ref=e284]: "15"
+              - generic [ref=e285]:
+                - text: Break after
+                - spinbutton "Break after" [ref=e286]: "4"
+            - generic [ref=e287]:
+              - generic [ref=e288]: Daily focus target
+              - generic [ref=e289]:
+                - spinbutton "Daily focus target min" [ref=e290]: "120"
+                - text: min
+          - generic [ref=e291]:
+            - heading "Recent sessions" [level=3] [ref=e293]
+            - paragraph [ref=e294]: Completed and stopped sessions will appear here.
+      - generic [ref=e295]:
+        - generic [ref=e296]:
+          - paragraph [ref=e297]: Today
+          - paragraph [ref=e298]: 0m
+        - generic [ref=e299]:
+          - paragraph [ref=e300]: This week
+          - paragraph [ref=e301]: 0m
+        - generic [ref=e302]:
+          - paragraph [ref=e303]: This month
+          - paragraph [ref=e304]: 0m
+        - generic [ref=e305]:
+          - paragraph [ref=e306]: Completed
+          - paragraph [ref=e307]: "0"
+      - generic [ref=e308]:
+        - generic [ref=e309]:
+          - generic [ref=e310]:
+            - heading "Daily target" [level=3] [ref=e316]
+            - generic [ref=e317]: 0%
+          - paragraph [ref=e319]: 0m of 120m
+        - generic [ref=e320]:
+          - heading "Focus by subject" [level=3] [ref=e324]
+          - paragraph [ref=e325]: No subject-linked focus sessions yet.
+  - generic [ref=e327]:
+    - generic [ref=e328]:
+      - generic [ref=e329]:
+        - paragraph [ref=e330]: Quick capture
+        - paragraph [ref=e331]: Create and save directly to local storage.
+      - button "Close quick capture" [ref=e332]
+    - generic [ref=e336]:
+      - button "Task" [ref=e337]
+      - button "Habit" [ref=e342]
+      - button "Goal" [ref=e347]
+      - button "Event" [ref=e353]
+    - generic [ref=e370]:
+      - generic [ref=e371]:
+        - text: Goal title
+        - textbox "Goal title" [active] [ref=e372]:
+          - /placeholder: What do you want to achieve?
+      - generic [ref=e373]:
+        - generic [ref=e374]:
+          - text: Target date
+          - textbox "Target date" [ref=e375]: 2027-01-14
+        - generic [ref=e376]:
+          - text: Category
+          - combobox "Category" [ref=e377]:
+            - option "Current"
+            - option "Short-term" [selected]
+            - option "Long-term"
+        - generic [ref=e378]:
+          - text: Priority
+          - combobox "Priority" [ref=e379]:
+            - option "high"
+            - option "medium" [selected]
+            - option "low"
+    - paragraph [ref=e380]: Goal title is required.
+    - generic [ref=e367]:
+      - button "Cancel" [ref=e368]
+      - button "Create" [ref=e369]

@@ -1,382 +1,465 @@
-import React, { useState } from 'react';
-import {
-  Target,
-  Plus,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  ChevronRight,
-  TrendingUp,
-  Award,
-  Sparkles,
-  Check,
-  Trash2,
-} from 'lucide-react';
+import React, { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, Goal } from '../db/db.ts';
+import { db } from '../db/db';
 import {
-  addGoal,
-  updateGoalProgress,
-  toggleGoalMilestone,
-  deleteGoal,
-} from '../db/dbService.ts';
-import { GoalsCard } from './GoalsCard.tsx';
+  Plus,
+  Target,
+  CheckCircle2,
+  Circle,
+  Calendar,
+  Trash2,
+  Flag,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+
+type GoalHorizon = 'Current' | 'Short-term' | 'Long-term';
+type GoalPriority = 'High' | 'Medium' | 'Low';
+
+interface Milestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
 
 export const GoalsView: React.FC = () => {
   const goals = useLiveQuery(() => db.goals.toArray(), []) || [];
 
-  const [activeCategory, setActiveCategory] = useState<'All' | 'Current' | 'Short-term' | 'Long-term'>('All');
-  const [isAddingGoal, setIsAddingGoal] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<'Current' | 'Short-term' | 'Long-term'>('Current');
-  const [newTargetDate, setNewTargetDate] = useState('End of Semester');
-  const [newPriority, setNewPriority] = useState<'high' | 'medium' | 'low'>('high');
+  const [horizonFilter, setHorizonFilter] = useState<'All' | GoalHorizon>('All');
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Toggle milestone task in Dexie
-  const handleToggleMilestone = async (goalId?: number, milestoneId?: string) => {
-    if (!goalId || !milestoneId) return;
-    await toggleGoalMilestone(goalId, milestoneId);
+  // New Goal Form State
+  const [title, setTitle] = useState('');
+  const [horizon, setHorizon] = useState<GoalHorizon>('Current');
+  const [priority, setPriority] = useState<GoalPriority>('High');
+  const [targetDate, setTargetDate] = useState('');
+  const [initialMilestones, setInitialMilestones] = useState<string>('');
+
+  // Inline milestone draft state per goal ID
+  const [milestoneDrafts, setMilestoneDrafts] = useState<Record<number, string>>(
+    {}
+  );
+
+  const filteredGoals = useMemo(() => {
+    if (horizonFilter === 'All') return goals;
+    return goals.filter(
+      (g: any) => (g.category || g.horizon || 'Current') === horizonFilter
+    );
+  }, [goals, horizonFilter]);
+
+  const computeProgress = (milestones: Milestone[] = []) => {
+    if (!milestones || milestones.length === 0) return 0;
+    const done = milestones.filter((m) => m.done).length;
+    return Math.round((done / milestones.length) * 100);
   };
 
-  // Adjust progress in Dexie
-  const handleAdjustProgress = async (goalId?: number, currentProgress: number = 0, delta: number = 0) => {
-    if (!goalId) return;
-    await updateGoalProgress(goalId, currentProgress + delta);
-  };
+  // Global KPIs
+  const totalGoals = goals.length;
+  const completedGoals = goals.filter(
+    (g: any) =>
+      g.milestones?.length > 0 && computeProgress(g.milestones) === 100
+  ).length;
+  const avgProgress =
+    totalGoals > 0
+      ? Math.round(
+          goals.reduce(
+            (sum: number, g: any) => sum + computeProgress(g.milestones),
+            0
+          ) / totalGoals
+        )
+      : 0;
 
   const handleCreateGoal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (!title.trim()) return;
 
-    await addGoal({
-      title: newTitle.trim(),
-      category: newCategory,
+    const parsedMilestones: Milestone[] = initialMilestones
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line, idx) => ({
+        id: `${Date.now()}-${idx}`,
+        title: line,
+        done: false,
+      }));
+
+    await db.goals.add({
+      title: title.trim(),
+      category: horizon,
+      horizon,
+      priority,
+      targetDate,
+      milestones: parsedMilestones,
       progress: 0,
-      targetDate: newTargetDate,
-      status: 'In Progress',
-      priority: newPriority,
-      description: 'Personal tracked objective in local IndexedDB.',
-      milestones: [
-        { id: `m_${Date.now()}_1`, title: 'Define project scope & study goals', done: false },
-        { id: `m_${Date.now()}_2`, title: 'Coursework practice & problem solving', done: false },
-        { id: `m_${Date.now()}_3`, title: 'Revision & exam preparation', done: false },
-      ],
+    } as any);
+
+    setTitle('');
+    setTargetDate('');
+    setInitialMilestones('');
+    setIsModalOpen(false);
+  };
+
+  const handleToggleMilestone = async (goal: any, milestoneId: string) => {
+    const updatedMilestones = (goal.milestones || []).map((m: Milestone) =>
+      m.id === milestoneId ? { ...m, done: !m.done } : m
+    );
+    const nextProgress = computeProgress(updatedMilestones);
+
+    await db.goals.update(goal.id, {
+      milestones: updatedMilestones,
+      progress: nextProgress,
+    });
+  };
+
+  const handleAddInlineMilestone = async (goal: any) => {
+    const draft = (milestoneDrafts[goal.id] || '').trim();
+    if (!draft) return;
+
+    const updatedMilestones: Milestone[] = [
+      ...(goal.milestones || []),
+      { id: `${Date.now()}`, title: draft, done: false },
+    ];
+    const nextProgress = computeProgress(updatedMilestones);
+
+    await db.goals.update(goal.id, {
+      milestones: updatedMilestones,
+      progress: nextProgress,
     });
 
-    setNewTitle('');
-    setIsAddingGoal(false);
+    setMilestoneDrafts((prev) => ({ ...prev, [goal.id]: '' }));
   };
 
-  const handleDeleteGoal = async (id?: number) => {
-    if (!id) return;
-    await deleteGoal(id);
+  const handleDeleteGoal = async (id: number) => {
+    await db.goals.delete(id);
   };
 
-  const filteredGoals = goals.filter(
-    (g) => activeCategory === 'All' || g.category === activeCategory
-  );
-
-  const avgProgress =
-    goals.length > 0
-      ? Math.round(goals.reduce((acc, curr) => acc + (curr.progress || 0), 0) / goals.length)
-      : 0;
-
-  const currentTermCount = goals.filter((g) => g.category === 'Current').length;
-  const shortTermCount = goals.filter((g) => g.category === 'Short-term').length;
-  const longTermCount = goals.filter((g) => g.category === 'Long-term').length;
+  const getPriorityBadge = (p: string) => {
+    switch (p) {
+      case 'High':
+        return 'bg-rose-500/15 text-rose-300 border-rose-500/25';
+      case 'Medium':
+        return 'bg-amber-500/15 text-amber-300 border-amber-500/25';
+      default:
+        return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25';
+    }
+  };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6">
-      {/* View Header */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white font-['Plus_Jakarta_Sans']">
-            Goals & Milestones
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Goals &amp; Milestones
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Academic targets & semester milestones (IndexedDB Synced)
+          <p className="text-sm text-slate-400 mt-0.5">
+            Break semester targets and technical builds into actionable checkpoints.
           </p>
         </div>
 
         <button
-          onClick={() => setIsAddingGoal(!isAddingGoal)}
-          type="button"
-          className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors shadow-lg self-start sm:self-auto"
+          onClick={() => setIsModalOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-semibold text-sm shadow-lg shadow-cyan-500/20 hover:opacity-95 transition-all"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>New Goal</span>
         </button>
       </div>
 
-      {/* Top Overview Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <GoalsCard
-          title="Overall Completion"
-          value={`${avgProgress}%`}
-          subtext={`Across ${goals.length} goals`}
-          icon={<TrendingUp className="w-4 h-4 text-cyan-400" />}
-          progressPercent={avgProgress}
-          subtextColor="text-cyan-300"
-        />
-
-        <GoalsCard
-          title="Current Term Targets"
-          value={`${currentTermCount} Active`}
-          subtext="3rd Semester"
-          caption="Current Academic Goals"
-          icon={<Target className="w-4 h-4 text-emerald-400" />}
-          subtextColor="text-emerald-300"
-        />
-
-        <GoalsCard
-          title="Short-Term Milestones"
-          value={`${shortTermCount} Goals`}
-          subtext="30-60 Days"
-          caption="Semester Milestones"
-          icon={<Clock className="w-4 h-4 text-amber-400" />}
-          subtextColor="text-amber-300"
-        />
-
-        <GoalsCard
-          title="Long-Term Ambition"
-          value={`${longTermCount} Objectives`}
-          subtext="Degree Roadmaps"
-          caption="Career & Research Goals"
-          icon={<Award className="w-4 h-4 text-indigo-400" />}
-          subtextColor="text-indigo-300"
-        />
-      </div>
-
-      {/* Inline Create Goal Form */}
-      {isAddingGoal && (
-        <form
-          onSubmit={handleCreateGoal}
-          className="glass-card rounded-3xl p-5 border border-cyan-400/40 bg-white/[0.12] space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">Create Structured Goal in IndexedDB</h3>
-            <button
-              type="button"
-              onClick={() => setIsAddingGoal(false)}
-              className="text-xs text-slate-400 hover:text-white"
-            >
-              Cancel
-            </button>
+      {/* Overview Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07] flex items-center justify-between">
+          <div>
+            <p className="text-xs text-slate-400">Active Goals</p>
+            <p className="text-2xl font-bold text-white mt-0.5">{totalGoals}</p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Goal title (e.g. Master Signals and Systems Laplace Analysis)"
-              className="sm:col-span-1 px-4 py-2.5 rounded-2xl glass-input text-white text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-              autoFocus
-              required
-            />
-            <select
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value as any)}
-              className="px-3 py-2.5 rounded-2xl glass-input text-white text-xs bg-slate-900/80 focus:outline-none"
-            >
-              <option value="Current">Current Term (3rd Semester)</option>
-              <option value="Short-term">Short-term (30–60 Days)</option>
-              <option value="Long-term">Long-term (1+ Years)</option>
-            </select>
-            <input
-              type="text"
-              value={newTargetDate}
-              onChange={(e) => setNewTargetDate(e.target.value)}
-              placeholder="Target Date (e.g. Nov 30)"
-              className="px-4 py-2.5 rounded-2xl glass-input text-white text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-            />
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-cyan-300">
+            <Target className="w-5 h-5" />
           </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs"
-            >
-              Add Goal
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Filter Tabs */}
-      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl glass-pill">
-          {(['All', 'Current', 'Short-term', 'Long-term'] as const).map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setActiveCategory(cat)}
-              type="button"
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                activeCategory === cat
-                  ? 'bg-white/20 text-white shadow-sm border border-white/20'
-                  : 'text-slate-300 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              {cat === 'All' ? 'All Goals' : cat === 'Current' ? 'Current Term' : cat === 'Short-term' ? 'Short-term' : 'Long-term'}
-            </button>
-          ))}
         </div>
 
-        <span className="text-xs text-slate-400 font-mono">
-          {filteredGoals.length} Goals Displayed
-        </span>
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07] flex items-center justify-between">
+          <div>
+            <p className="text-xs text-slate-400">Overall Completion</p>
+            <p className="text-2xl font-bold text-white mt-0.5">
+              {avgProgress}%
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07] flex items-center justify-between">
+          <div>
+            <p className="text-xs text-slate-400">Goals Achieved</p>
+            <p className="text-2xl font-bold text-white mt-0.5">
+              {completedGoals}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+        </div>
       </div>
 
-      {/* Structured Goal Cards Grid */}
+      {/* Horizon Filter Pills */}
+      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0e1525]/90 border border-white/[0.07]">
+        {(['All', 'Current', 'Short-term', 'Long-term'] as const).map((h) => (
+          <button
+            key={h}
+            onClick={() => setHorizonFilter(h)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              horizonFilter === h
+                ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/30'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            {h}
+          </button>
+        ))}
+      </div>
+
+      {/* Goals Grid */}
       {filteredGoals.length === 0 ? (
-        <div className="glass-card rounded-3xl p-12 text-center border border-white/10">
-          <Target className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm font-semibold text-white">No Goals Created Yet</p>
-          <p className="text-xs text-slate-400 mt-1">Use "+ New Goal" above to create milestones for your subjects.</p>
+        <div className="p-12 rounded-2xl bg-[#0e1525]/60 border border-dashed border-white/[0.1] text-center space-y-2.5">
+          <Target className="w-9 h-9 text-slate-500 mx-auto" />
+          <h3 className="text-base font-semibold text-white">No goals found</h3>
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            Create a goal with concrete milestones to track semester CGPA targets, research projects, or skill certifications.
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {filteredGoals.map((goal) => (
-            <div
-              key={goal.id}
-              className="glass-card glass-card-hover rounded-3xl p-6 border border-white/20 flex flex-col justify-between space-y-5 min-w-0 overflow-hidden"
-            >
-              <div className="min-w-0">
-                {/* Category, Date & Status Pill */}
-                <div className="flex items-start sm:items-center justify-between gap-2.5 flex-wrap min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <span className="px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-white/10 text-slate-300 border border-white/15 shrink-0">
-                      {goal.category}
-                    </span>
-                    <div className="flex items-center gap-1 text-[11px] text-slate-400 font-mono shrink-0">
-                      <Calendar className="w-3 h-3 text-cyan-400" />
-                      <span>Target: {goal.targetDate}</span>
-                    </div>
-                  </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {filteredGoals.map((goal: any) => {
+            const pct = computeProgress(goal.milestones);
+            const goalHorizon = goal.category || goal.horizon || 'Current';
 
-                  <div className="flex items-center gap-2">
-                    {/* Status Pill */}
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 whitespace-nowrap ${
-                        goal.status === 'Near Completion'
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : goal.status === 'On Track'
-                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                          : goal.status === 'In Progress'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                          : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                      }`}
-                    >
-                      {goal.status}
-                    </span>
+            return (
+              <div
+                key={goal.id}
+                className="p-5 rounded-2xl bg-[#0e1525]/85 border border-white/[0.08] backdrop-blur-xl flex flex-col justify-between space-y-4 hover:border-cyan-400/30 transition-all"
+              >
+                {/* Top Meta + Title */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-400/25 text-[11px] font-semibold text-indigo-300">
+                        {goalHorizon}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-md border text-[11px] font-medium ${getPriorityBadge(
+                          goal.priority
+                        )}`}
+                      >
+                        {goal.priority}
+                      </span>
+                    </div>
 
                     <button
                       onClick={() => handleDeleteGoal(goal.id)}
-                      type="button"
-                      className="p-1 text-slate-500 hover:text-rose-400 transition-colors"
-                      title="Delete goal"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      title="Delete Goal"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                </div>
 
-                {/* Goal Title with clean word wrap */}
-                <h3 className="text-base sm:text-lg font-bold text-white mt-3 leading-snug break-words">
-                  {goal.title}
-                </h3>
-                {goal.description && (
-                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed break-words">
-                    {goal.description}
-                  </p>
-                )}
+                  <div>
+                    <h3 className="text-lg font-bold text-white leading-snug">
+                      {goal.title}
+                    </h3>
+                    {goal.targetDate && (
+                      <p className="text-xs text-slate-400 mt-1 inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                        Target: {goal.targetDate}
+                      </p>
+                    )}
+                  </div>
 
-                {/* Progress Bar & Quick Adjusters */}
-                <div className="mt-4 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-300 font-medium">Completion Progress</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-cyan-300 font-bold text-sm">
-                        {goal.progress}%
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleAdjustProgress(goal.id, goal.progress, -5)}
-                          type="button"
-                          className="w-5 h-5 rounded-md bg-white/10 hover:bg-white/20 text-slate-300 text-xs flex items-center justify-center"
-                          title="-5%"
-                        >
-                          -
-                        </button>
-                        <button
-                          onClick={() => handleAdjustProgress(goal.id, goal.progress, 5)}
-                          type="button"
-                          className="w-5 h-5 rounded-md bg-white/10 hover:bg-white/20 text-slate-300 text-xs flex items-center justify-center"
-                          title="+5%"
-                        >
-                          +
-                        </button>
-                      </div>
+                  {/* Progress Bar */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-400">Milestone Progress</span>
+                      <span className="font-bold text-cyan-300">{pct}%</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-indigo-500 rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
 
-                  <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden p-0.5 border border-white/10">
-                    <div
-                      style={{ width: `${goal.progress}%` }}
-                      className="h-full rounded-full bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-400 shadow-[0_0_12px_rgba(56,189,248,0.5)] transition-all duration-300"
-                    />
-                  </div>
-                </div>
-
-                {/* Interactive Milestones Checklist with safe wrapping */}
-                {goal.milestones && goal.milestones.length > 0 && (
-                  <div className="mt-5 space-y-2 border-t border-white/10 pt-3">
-                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
-                      Milestone Checkpoints ({goal.milestones.filter((m) => m.done).length}/{goal.milestones.length})
-                    </span>
-                    <div className="space-y-1.5">
-                      {goal.milestones.map((m) => (
-                        <button
-                          key={m.id}
-                          onClick={() => handleToggleMilestone(goal.id, m.id)}
-                          type="button"
-                          className={`w-full flex items-start gap-2.5 p-2 rounded-xl text-left transition-all min-w-0 ${
+                  {/* Checklist */}
+                  <div className="space-y-1.5 pt-1">
+                    {(goal.milestones || []).map((m: Milestone) => (
+                      <button
+                        key={m.id}
+                        onClick={() => handleToggleMilestone(goal, m.id)}
+                        className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-black/25 hover:bg-white/[0.04] border border-white/[0.04] text-left transition-colors"
+                      >
+                        {m.done ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-slate-500 shrink-0" />
+                        )}
+                        <span
+                          className={`text-xs ${
                             m.done
-                              ? 'bg-white/[0.06] text-white border border-white/15'
-                              : 'bg-white/[0.02] text-slate-400 hover:bg-white/[0.05] border border-transparent'
+                              ? 'line-through text-slate-500'
+                              : 'text-slate-200'
                           }`}
                         >
-                          <div
-                            className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 mt-0.5 ${
-                              m.done
-                                ? 'bg-cyan-500 text-slate-950 font-bold'
-                                : 'border border-slate-500'
-                            }`}
-                          >
-                            {m.done && <Check className="w-3 h-3 stroke-[3]" />}
-                          </div>
-                          <span
-                            className={`text-xs break-words min-w-0 flex-1 leading-snug ${
-                              m.done ? 'line-through text-slate-400' : 'text-slate-200'
-                            }`}
-                          >
-                            {m.title}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                          {m.title}
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                )}
+                </div>
+
+                {/* Inline Add Milestone Input */}
+                <div className="pt-2 border-t border-white/[0.06] flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={milestoneDrafts[goal.id] || ''}
+                    onChange={(e) =>
+                      setMilestoneDrafts((prev) => ({
+                        ...prev,
+                        [goal.id]: e.target.value,
+                      }))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddInlineMilestone(goal);
+                      }
+                    }}
+                    placeholder="Add a milestone..."
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-black/35 border border-white/[0.08] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400/40"
+                  />
+                  <button
+                    onClick={() => handleAddInlineMilestone(goal)}
+                    className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-cyan-400/20 hover:text-cyan-300 text-xs font-medium text-slate-300 transition-colors"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* New Goal Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0e1525] border border-white/[0.1] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Create New Goal</h2>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateGoal} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Goal Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g., Achieve 9.6+ SGPA in Semester 4"
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-sm text-white focus:outline-none focus:border-cyan-400"
+                />
               </div>
 
-              <div className="pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400 min-w-0">
-                <span className="font-mono">Priority: {goal.priority || 'medium'}</span>
-                <span className="text-cyan-300 font-medium flex items-center gap-1 shrink-0">
-                  Goal #{goal.id}
-                </span>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Horizon
+                  </label>
+                  <select
+                    value={horizon}
+                    onChange={(e) => setHorizon(e.target.value as GoalHorizon)}
+                    className="w-full px-2.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="Current">Current</option>
+                    <option value="Short-term">Short-term</option>
+                    <option value="Long-term">Long-term</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Priority
+                  </label>
+                  <select
+                    value={priority}
+                    onChange={(e) =>
+                      setPriority(e.target.value as GoalPriority)
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Target Date
+                  </label>
+                  <input
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="w-full px-2 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Initial Milestones (one per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={initialMilestones}
+                  onChange={(e) => setInitialMilestones(e.target.value)}
+                  placeholder={`Finish Unit 1 & 2 notes\nSolve 5 years of past papers\nComplete lab record sign-off`}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-semibold text-xs"
+                >
+                  Create Goal
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
   );
 };
+
+export default GoalsView;

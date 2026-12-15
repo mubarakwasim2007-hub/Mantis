@@ -1,13 +1,40 @@
 import React, { useState } from 'react';
-import { Settings, Moon, Bell, Shield, User, Sliders, RotateCcw } from 'lucide-react';
+import { Settings, Moon, Bell, Shield, User, Sliders, RotateCcw, Save, Download, Upload } from 'lucide-react';
 import { db } from '../db/db.ts';
-import { REAL_INITIAL_SUBJECTS } from '../db/dbService.ts';
+import { createBackup, restoreBackup, validateBackup } from '../db/backupService.ts';
+import { ProfileModal, ProfileSummary, useProfile } from './profile.tsx';
 
 export const SettingsView: React.FC = () => {
-  const [glassBlur, setGlassBlur] = useState(24);
-  const [ambientGlow, setAmbientGlow] = useState(true);
-  const [dailyReminders, setDailyReminders] = useState(true);
+  const [glassBlur, setGlassBlur] = useState(() => Number(localStorage.getItem('mantis_glass_blur') || 24));
+  const [ambientGlow, setAmbientGlow] = useState(() => localStorage.getItem('mantis_ambient_glow') !== 'false');
+  const [dailyReminders, setDailyReminders] = useState(() => localStorage.getItem('mantis_daily_reminders') !== 'false');
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupFile, setBackupFile] = useState<File | null>(null);
+  const [backupPreview, setBackupPreview] = useState<number | null>(null);
+  const profile = useProfile();
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const handleSaveSettings = () => {
+    localStorage.setItem('mantis_glass_blur', String(glassBlur));
+    localStorage.setItem('mantis_ambient_glow', String(ambientGlow));
+    localStorage.setItem('mantis_daily_reminders', String(dailyReminders));
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 1800);
+  };
+
+  const handleExport = async () => {
+    const backup = await createBackup();
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = `mantis-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url);
+    setBackupMessage('Backup exported successfully.');
+  };
+  const handleFile = async (file: File | null) => {
+    if (!file) return; try { const parsed = validateBackup(JSON.parse(await file.text())); setBackupFile(file); setBackupPreview(Object.values(parsed.data).reduce((sum, records) => sum + records.length, 0)); setBackupMessage('Backup validated. Choose merge or replace.'); } catch (error) { setBackupMessage(error instanceof Error ? error.message : 'Backup validation failed.'); setBackupFile(null); setBackupPreview(null); }
+  };
+  const handleImport = async (replace: boolean) => { if (!backupFile) return; if (replace && !window.confirm('Replace all local data with this backup?')) return; try { const parsed = validateBackup(JSON.parse(await backupFile.text())); const count = await restoreBackup(parsed, replace); setBackupMessage(`${count} records restored successfully.`); setBackupFile(null); setBackupPreview(null); } catch (error) { setBackupMessage(error instanceof Error ? error.message : 'Restore failed.'); } };
 
   const handleResetData = async () => {
     if (!resetConfirm) {
@@ -16,7 +43,7 @@ export const SettingsView: React.FC = () => {
     }
     await db.transaction(
       'rw',
-      [db.subjects, db.tasks, db.habits, db.habitLogs, db.goals, db.notes, db.studySessions],
+      [db.subjects, db.tasks, db.habits, db.habitLogs, db.goals, db.notes, db.studySessions, db.calendarEvents, db.focusSessions, db.activeFocusSession, db.subtasks, db.taskTemplates],
       async () => {
         await db.subjects.clear();
         await db.tasks.clear();
@@ -25,9 +52,17 @@ export const SettingsView: React.FC = () => {
         await db.goals.clear();
         await db.notes.clear();
         await db.studySessions.clear();
-        await db.subjects.bulkAdd(REAL_INITIAL_SUBJECTS);
+        await db.calendarEvents.clear();
+        await db.focusSessions.clear();
+        await db.activeFocusSession.clear();
+        await db.subtasks.clear();
+        await db.taskTemplates.clear();
       }
     );
+    localStorage.removeItem('mantis_db_clean_preloaded_subjects_v4');
+    setGlassBlur(24);
+    setAmbientGlow(true);
+    setDailyReminders(true);
     setResetConfirm(false);
   };
 
@@ -44,30 +79,8 @@ export const SettingsView: React.FC = () => {
 
       <div className="glass-card rounded-3xl p-6 sm:p-8 border border-white/20 space-y-6">
         {/* Real User Profile Section */}
-        <div className="flex items-center gap-4 pb-6 border-b border-white/10 flex-wrap sm:flex-nowrap">
-          {/* Real user monogram avatar */}
-          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-600 flex items-center justify-center text-slate-950 font-bold text-xl shadow-[0_0_20px_rgba(56,189,248,0.4)] border-2 border-cyan-300 shrink-0">
-            MW
-          </div>
-
-          <div className="space-y-1">
-            <h3 className="text-lg sm:text-xl font-bold text-white">Mohammed Wasim M</h3>
-            <p className="text-xs sm:text-sm text-cyan-300 font-medium">
-              B.Tech Biomedical Engineering
-            </p>
-            <p className="text-xs text-slate-300">
-              SRM Institute of Science and Technology • Trichy Campus
-            </p>
-            <div className="flex items-center gap-2 pt-1 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white/10 text-slate-200 border border-white/15">
-                2nd Year • 3rd Semester
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
-                CGPA: 9.47
-              </span>
-            </div>
-          </div>
-        </div>
+        <div className="pb-6 border-b border-white/10"><ProfileSummary profile={profile} onEdit={() => setProfileOpen(true)} /></div>
+        <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} profile={profile} />
 
         {/* Visual Experience Settings */}
         <div className="space-y-4">
@@ -153,8 +166,8 @@ export const SettingsView: React.FC = () => {
               <RotateCcw className="w-3.5 h-3.5" />
               <span>
                 {resetConfirm
-                  ? 'Confirm Clear All & Reset to 5 Real Subjects?'
-                  : 'Reset to Clean 5 Subjects'}
+                  ? 'Confirm Clear All App Data'
+                  : 'Reset App Data'}
               </span>
             </button>
             {resetConfirm && (
@@ -167,6 +180,25 @@ export const SettingsView: React.FC = () => {
               </button>
             )}
           </div>
+        </div>
+
+        <div className="pt-4 border-t border-white/10 space-y-3">
+          <h4 className="text-sm font-semibold text-white">Backup & Restore</h4>
+          <p className="text-xs text-slate-400">Export your local data or restore a validated Mantis backup.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleExport} className="flex items-center gap-2 rounded-xl bg-cyan-500 px-3 py-2 text-xs font-bold text-slate-950"><Download className="h-3.5 w-3.5" /> Export backup</button>
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs text-slate-200"><Upload className="h-3.5 w-3.5" /> Choose backup<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => handleFile(e.target.files?.[0] || null)} /></label>
+          </div>
+          {backupPreview !== null && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300"><span>{backupPreview} records validated</span><button type="button" onClick={() => handleImport(false)} className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-emerald-200">Merge</button><button type="button" onClick={() => handleImport(true)} className="rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-rose-200">Replace</button></div>}
+          {backupMessage && <p className="text-xs text-cyan-200">{backupMessage}</p>}
+        </div>
+
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+          {saved && <span className="text-xs text-emerald-300">Settings saved locally</span>}
+          <button type="button" onClick={handleSaveSettings} className="px-5 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-2 transition-colors">
+            <Save className="w-3.5 h-3.5" />
+            Save Settings
+          </button>
         </div>
       </div>
     </div>

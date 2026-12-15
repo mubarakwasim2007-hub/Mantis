@@ -12,16 +12,80 @@ import { StudyPlannerView } from './components/StudyPlannerView.tsx';
 import { NotesView } from './components/NotesView.tsx';
 import { AnalyticsView } from './components/AnalyticsView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
-import { Menu, X, Sparkles, Flame } from 'lucide-react';
+import { CalendarView } from './components/CalendarView.tsx';
+import { FocusView } from './components/FocusView.tsx';
+import { TasksView } from './components/TasksView.tsx';
+import { Menu, X, Sparkles, Flame, Plus } from 'lucide-react';
 import { MantisLogo } from './components/MantisLogo.tsx';
 import { seedDefaultData } from './db/dbService.ts';
+import { startPomodoro } from './db/focusService.ts';
+import { CommandPalette } from './components/CommandPalette.tsx';
+import { QuickCaptureModal } from './components/QuickCaptureModal.tsx';
+import { SearchResult } from './components/search/searchService.ts';
+import { profileName, useProfile } from './components/profile.tsx';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const getTabFromHash = (): NavTab => {
+    const hash = window.location.hash.replace(/^#/, '') as NavTab;
+    const validTabs: NavTab[] = ['dashboard', 'calendar', 'planner', 'tasks', 'habits', 'goals', 'notes', 'focus', 'analytics', 'settings'];
+    return validTabs.includes(hash) ? hash : 'dashboard';
+  };
+
+  const [activeTab, setActiveTabState] = useState<NavTab>(getTabFromHash);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const profile = useProfile();
+
+  const setActiveTab = (tab: NavTab) => {
+    setActiveTabState(tab);
+    window.history.replaceState(null, '', `#${tab}`);
+  };
+
+  const quickStartFocus = async () => {
+    await startPomodoro();
+    setActiveTab('focus');
+  };
+
+  const navigateSearchResult = (result: SearchResult) => {
+    setSearchOpen(false);
+    setActiveTab(result.tab);
+  };
 
   useEffect(() => {
     seedDefaultData();
+    const handleHashChange = () => setActiveTabState(getTabFromHash());
+    window.addEventListener('hashchange', handleHashChange);
+    if (!window.location.hash) window.history.replaceState(null, '', '#dashboard');
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editing = !!target?.closest('input, textarea, select, [contenteditable="true"]');
+
+      if (event.key === 'Escape') {
+        setSearchOpen(false);
+        setCaptureOpen(false);
+        return;
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCaptureOpen(false);
+        setSearchOpen(true);
+        return;
+      }
+
+      if (!editing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        setSearchOpen(false);
+        setCaptureOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
   }, []);
 
   // Render the full-page view cleanly based on active sidebar navigation
@@ -29,9 +93,15 @@ export default function App() {
     switch (activeTab) {
       case 'dashboard':
         return <DashboardGrid onNavigate={setActiveTab} />;
-      case 'study-planner':
+      case 'planner':
         return <StudyPlannerView />;
-      case 'habit-tracker':
+      case 'calendar':
+        return <CalendarView />;
+      case 'tasks':
+        return <TasksView />;
+      case 'focus':
+        return <FocusView />;
+      case 'habits':
         return <HabitTrackerView />;
       case 'goals':
         return <GoalsView />;
@@ -47,7 +117,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] overflow-x-hidden flex flex-col md:flex-row">
+    <div className="relative min-h-screen w-full bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] overflow-x-hidden flex flex-col">
       {/* 
         MUTED CALM DARK AMBIENT BACKGROUND
         Deep charcoal/slate canvas with low-opacity soft indigo and graphite blurs
@@ -85,8 +155,11 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2 text-xs font-mono">
+          <button type="button" onClick={() => setCaptureOpen(true)} aria-label="Quick capture" className="flex h-8 w-8 items-center justify-center rounded-full border border-cyan-400/20 bg-cyan-500/10 text-cyan-300">
+            <Plus className="h-4 w-4" />
+          </button>
           <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-semibold">
-            BME · 3rd Sem
+            {profile.course || profile.semester || profileName(profile)}
           </span>
         </div>
       </div>
@@ -96,7 +169,9 @@ export default function App() {
         <div className="md:hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-2xl p-6 pt-16 flex flex-col justify-between">
           <Sidebar
             activeTab={activeTab}
-            onSelectTab={(tab) => {
+            onQuickStart={quickStartFocus}
+            onQuickCapture={() => setCaptureOpen(true)}
+            setActiveTab={(tab) => {
               setActiveTab(tab);
               setMobileMenuOpen(false);
             }}
@@ -105,17 +180,21 @@ export default function App() {
       )}
 
       {/* Fixed Desktop Left Sidebar */}
-      <div className="hidden md:flex relative z-20 h-screen sticky top-0 border-r border-white/10 bg-slate-950/20 backdrop-blur-xl">
+      <div className="hidden md:block relative z-20 w-full sticky top-0 border-b border-white/10 bg-slate-950/20 backdrop-blur-xl">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onQuickStart={quickStartFocus}
+          onQuickCapture={() => setCaptureOpen(true)}
+          setActiveTab={setActiveTab}
         />
       </div>
 
       {/* Main Full-Page Content Viewport */}
-      <main className="relative z-10 flex-1 min-w-0 min-h-screen overflow-y-auto">
+      <main className="relative z-10 w-full flex-1 min-w-0 min-h-screen overflow-y-auto">
         {renderMainContent()}
       </main>
+      <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} onNavigate={navigateSearchResult} />
+      <QuickCaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
     </div>
   );
 }

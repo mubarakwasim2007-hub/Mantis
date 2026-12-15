@@ -1,380 +1,352 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db/db';
 import {
-  Check,
   Plus,
   Flame,
-  Calendar as CalendarIcon,
-  Sparkles,
-  TrendingUp,
-  Award,
-  Filter,
-  Clock,
-  CheckCircle2,
+  Check,
   Trash2,
-  CheckSquare,
+  Calendar as CalendarIcon,
+  Award,
+  CheckCircle2,
+  Sparkles,
+  X,
 } from 'lucide-react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db, Habit, HabitLog } from '../db/db.ts';
-import {
-  addHabit,
-  toggleHabitLog,
-  deleteHabit,
-  getTodayDateString,
-} from '../db/dbService.ts';
-import { HabitCalendar, CalendarDay } from './HabitCalendar.tsx';
+
+type HabitCategory = 'Academic' | 'Wellness' | 'Lab Skills';
+type HabitFrequency = 'daily' | 'weekdays' | 'weekly';
 
 export const HabitTrackerView: React.FC = () => {
-  const todayStr = getTodayDateString();
-  const todayDateNum = new Date().getDate();
-
   const habits = useLiveQuery(() => db.habits.toArray(), []) || [];
-  const todayLogs = useLiveQuery(() => db.habitLogs.where('date').equals(todayStr).toArray(), [todayStr]) || [];
-  const allLogs = useLiveQuery(() => db.habitLogs.toArray(), []) || [];
+  const habitLogs = useLiveQuery(() => db.habitLogs.toArray(), []) || [];
 
-  const [selectedFilter, setSelectedFilter] = useState<'All' | 'Academic' | 'Wellness' | 'Lab Skills'>('All');
-  const [activeDate, setActiveDate] = useState<number>(todayDateNum);
-  const [newHabitTitle, setNewHabitTitle] = useState('');
-  const [newHabitCategory, setNewHabitCategory] = useState<'Academic' | 'Wellness' | 'Lab Skills'>('Academic');
-  const [newTimeEstimate, setNewTimeEstimate] = useState('30 min');
-  const [isAdding, setIsAdding] = useState(false);
-
-  // Check if a habit is completed for today
-  const isHabitCompletedToday = (habitId?: number): boolean => {
-    if (!habitId) return false;
-    const log = todayLogs.find((l) => l.habitId === habitId);
-    return !!log?.completed;
-  };
-
-  const handleToggleHabit = async (habitId?: number) => {
-    if (!habitId) return;
-    await toggleHabitLog(habitId, todayStr);
-  };
-
-  const handleCreateHabit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newHabitTitle.trim()) return;
-
-    await addHabit({
-      title: newHabitTitle.trim(),
-      category: newHabitCategory,
-      frequency: 'daily',
-      targetDays: 7,
-      currentStreak: 1,
-      bestStreak: 1,
-      timeEstimate: newTimeEstimate,
-      createdAt: todayStr,
-    });
-
-    setNewHabitTitle('');
-    setIsAdding(false);
-  };
-
-  const handleDeleteHabit = async (id?: number) => {
-    if (!id) return;
-    await deleteHabit(id);
-  };
-
-  const filteredHabits = habits.filter(
-    (h) => selectedFilter === 'All' || h.category === selectedFilter
+  const [activeCategory, setActiveCategory] = useState<'All' | HabitCategory>(
+    'All'
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
   );
 
-  const completedTodayCount = habits.filter((h) => isHabitCompletedToday(h.id)).length;
-  const completionPercentage =
-    habits.length > 0 ? Math.round((completedTodayCount / habits.length) * 100) : 0;
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<HabitCategory>('Academic');
+  const [frequency, setFrequency] = useState<HabitFrequency>('daily');
+  const [targetDays, setTargetDays] = useState<number>(7);
 
-  // Real max streak among all habits (0 if no habits)
-  const longestStreak = habits.length > 0 ? Math.max(...habits.map((h) => h.currentStreak || 0), 0) : 0;
+  const todayStr = new Date().toISOString().split('T')[0];
 
-  // Dynamic Calendar computation for the current month based on REAL logs
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
-  const daysInCurrentMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-  const currentMonthStr = String(currentMonth + 1).padStart(2, '0');
+  // Set of "habitId-date" strings for O(1) lookup
+  const completedSet = useMemo(() => {
+    const set = new Set<string>();
+    habitLogs.forEach((log: any) => {
+      if (log.completed !== false) {
+        set.add(`${log.habitId}-${log.date}`);
+      }
+    });
+    return set;
+  }, [habitLogs]);
 
-  const calendarDays: CalendarDay[] = Array.from({ length: daysInCurrentMonth }, (_, i) => {
-    const dayNum = i + 1;
-    const dayKey = `${currentYear}-${currentMonthStr}-${String(dayNum).padStart(2, '0')}`;
-    const logsForDay = allLogs.filter((l) => l.date === dayKey && l.completed);
-    // Mark full ONLY if at least 1 habit completed on that day, or all habits completed
-    const full = habits.length > 0 ? logsForDay.length === habits.length : false;
-    return {
-      date: dayNum,
-      full,
-      active: dayNum === activeDate,
-    };
-  });
+  const filteredHabits = useMemo(() => {
+    if (activeCategory === 'All') return habits;
+    return habits.filter((h: any) => h.category === activeCategory);
+  }, [habits, activeCategory]);
+
+  // Metrics
+  const completedOnSelectedDate = habits.filter((h: any) =>
+    completedSet.has(`${h.id}-${selectedDate}`)
+  ).length;
+
+  const dailyPct =
+    habits.length > 0
+      ? Math.round((completedOnSelectedDate / habits.length) * 100)
+      : 0;
+
+  const longestStreak = habits.reduce(
+    (max: number, h: any) =>
+      Math.max(max, Number(h.bestStreak) || Number(h.currentStreak) || 0),
+    0
+  );
+
+  const activeStreak = habits.reduce(
+    (max: number, h: any) => Math.max(max, Number(h.currentStreak) || 0),
+    0
+  );
+
+  // Toggle Habit Check-in for Selected Date
+  const handleToggleHabit = async (habit: any) => {
+    const key = `${habit.id}-${selectedDate}`;
+    const alreadyDone = completedSet.has(key);
+
+    if (alreadyDone) {
+      const existing = await db.habitLogs
+        .where('[habitId+date]')
+        .equals([habit.id, selectedDate])
+        .first();
+      if (existing?.id) {
+        await db.habitLogs.delete(existing.id);
+      }
+      const nextStreak = Math.max(0, (Number(habit.currentStreak) || 1) - 1);
+      await db.habits.update(habit.id, { currentStreak: nextStreak });
+    } else {
+      await db.habitLogs.add({
+        habitId: habit.id,
+        date: selectedDate,
+        completed: true,
+      } as any);
+      const nextStreak = (Number(habit.currentStreak) || 0) + 1;
+      const nextBest = Math.max(nextStreak, Number(habit.bestStreak) || 0);
+      await db.habits.update(habit.id, {
+        currentStreak: nextStreak,
+        bestStreak: nextBest,
+      });
+    }
+  };
+
+  const handleAddHabit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    await db.habits.add({
+      title: title.trim(),
+      category,
+      frequency,
+      targetDays: Number(targetDays) || 7,
+      currentStreak: 0,
+      bestStreak: 0,
+      createdAt: new Date().toISOString(),
+    } as any);
+
+    setTitle('');
+    setIsModalOpen(false);
+  };
+
+  const handleDeleteHabit = async (id: number) => {
+    await db.habits.delete(id);
+    const logsToDelete = habitLogs.filter((l: any) => l.habitId === id);
+    await Promise.all(logsToDelete.map((l: any) => db.habitLogs.delete(l.id)));
+  };
+
+  // Build Calendar Days for Current Month
+  const calendarData = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const firstDayOfWeek = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const monthLabel = now.toLocaleDateString('en-US', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const days: { day: number; dateStr: string; count: number }[] = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(
+        d
+      ).padStart(2, '0')}`;
+      const count = habits.filter((h: any) =>
+        completedSet.has(`${h.id}-${dateStr}`)
+      ).length;
+      days.push({ day: d, dateStr, count });
+    }
+
+    return { firstDayOfWeek, days, monthLabel };
+  }, [habits, completedSet]);
+
+  const getCategoryStyle = (cat: string) => {
+    switch (cat) {
+      case 'Academic':
+        return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25';
+      case 'Lab Skills':
+        return 'bg-purple-500/15 text-purple-300 border-purple-500/25';
+      default:
+        return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25';
+    }
+  };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6">
-      {/* View Header */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white font-['Plus_Jakarta_Sans']">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Habit Tracker
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Build disciplined daily study routines for Biomedical Engineering (IndexedDB Synced)
+          <p className="text-sm text-slate-400 mt-0.5">
+            Build consistent study, wellness, and lab routines synced to IndexedDB.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl glass-card border border-white/20 text-xs font-semibold text-white">
-            <span className="text-lg">🔥</span>
-            <span className="font-mono">{longestStreak} Days Active Streak</span>
+          <div className="px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center gap-2 text-xs font-semibold text-amber-300">
+            <Flame className="w-4 h-4 text-amber-400" />
+            <span>{activeStreak}d Active Streak</span>
           </div>
 
           <button
-            onClick={() => setIsAdding(!isAdding)}
-            type="button"
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors shadow-lg"
+            onClick={() => setIsModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-semibold text-sm shadow-lg shadow-cyan-500/20 hover:opacity-95 transition-all"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>New Habit</span>
           </button>
         </div>
       </div>
 
-      {/* Quick Summary Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="glass-card rounded-3xl p-5 border border-white/20">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Today's Progress</span>
+      {/* 4 Compact Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07]">
+          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Selected Day Progress</span>
             <CheckCircle2 className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
-              {completionPercentage}%
+          <p className="text-2xl font-bold text-white">
+            {dailyPct}%{' '}
+            <span className="text-xs font-normal text-slate-500">
+              ({completedOnSelectedDate}/{habits.length})
             </span>
-            <span className="text-xs text-slate-300 font-mono">
-              ({completedTodayCount}/{habits.length} habits)
-            </span>
-          </div>
-          {/* Progress bar */}
-          <div className="w-full h-2 rounded-full bg-white/10 mt-3 overflow-hidden">
+          </p>
+          <div className="w-full h-1.5 rounded-full bg-white/[0.06] mt-2 overflow-hidden">
             <div
-              style={{ width: `${completionPercentage}%` }}
-              className="h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full transition-all duration-500"
+              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400 transition-all duration-300"
+              style={{ width: `${dailyPct}%` }}
             />
           </div>
         </div>
 
-        <div className="glass-card rounded-3xl p-5 border border-white/20">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Current Longest Streak</span>
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07]">
+          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Best Streak</span>
             <Flame className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono">{longestStreak}</span>
-            <span className="text-xs text-amber-300">Days Consecutive</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-3">From real active habits</p>
+          <p className="text-2xl font-bold text-white">
+            {longestStreak}{' '}
+            <span className="text-xs font-normal text-amber-300">days</span>
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">All-time personal record</p>
         </div>
 
-        <div className="glass-card rounded-3xl p-5 border border-white/20">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Logged Checkpoints</span>
-            <TrendingUp className="w-4 h-4 text-emerald-400" />
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07]">
+          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Total Check-ins</span>
+            <Sparkles className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
-              {allLogs.filter((l) => l.completed).length}
-            </span>
-            <span className="text-xs text-emerald-400">Total Check-ins</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-3">100% on-device IndexedDB</p>
+          <p className="text-2xl font-bold text-white">{habitLogs.length}</p>
+          <p className="text-[11px] text-emerald-400/80 mt-1">
+            Stored locally on device
+          </p>
         </div>
 
-        <div className="glass-card rounded-3xl p-5 border border-white/20">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Habits Registered</span>
+        <div className="p-4 rounded-2xl bg-[#0e1525]/80 border border-white/[0.07]">
+          <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+            <span>Active Habits</span>
             <Award className="w-4 h-4 text-indigo-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
-              {habits.length}
-            </span>
-            <span className="text-xs text-indigo-300">Active Routines</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-3">Personal habit roster</p>
+          <p className="text-2xl font-bold text-white">{habits.length}</p>
+          <p className="text-[11px] text-slate-500 mt-1">Across 3 categories</p>
         </div>
       </div>
 
-      {/* Inline Add Habit Form */}
-      {isAdding && (
-        <form
-          onSubmit={handleCreateHabit}
-          className="glass-card rounded-3xl p-5 border border-cyan-400/40 bg-white/[0.12] space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">Create New Habit in IndexedDB</h3>
-            <button
-              type="button"
-              onClick={() => setIsAdding(false)}
-              className="text-xs text-slate-400 hover:text-white"
-            >
-              Cancel
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              value={newHabitTitle}
-              onChange={(e) => setNewHabitTitle(e.target.value)}
-              placeholder="Habit title (e.g. Signals and Systems formula practice)"
-              className="sm:col-span-2 px-4 py-2.5 rounded-2xl glass-input text-white text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400"
-              autoFocus
-              required
-            />
-            <select
-              value={newHabitCategory}
-              onChange={(e) => setNewHabitCategory(e.target.value as any)}
-              className="px-3 py-2.5 rounded-2xl glass-input text-white text-xs bg-slate-900/80 focus:outline-none"
-            >
-              <option value="Academic">Academic</option>
-              <option value="Wellness">Wellness</option>
-              <option value="Lab Skills">Lab Skills</option>
-            </select>
-            <input
-              type="text"
-              value={newTimeEstimate}
-              onChange={(e) => setNewTimeEstimate(e.target.value)}
-              placeholder="Time estimate (e.g. 30 min)"
-              className="px-3 py-2.5 rounded-2xl glass-input text-white text-xs placeholder-slate-400 text-center"
-            />
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs"
-            >
-              Save Habit
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Columns: Habit List & Filter */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-            <div className="flex items-center gap-1.5 p-1 rounded-2xl glass-pill">
-              {(['All', 'Academic', 'Wellness', 'Lab Skills'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setSelectedFilter(tab)}
-                  type="button"
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                    selectedFilter === tab
-                      ? 'bg-white/20 text-white shadow-sm border border-white/20'
-                      : 'text-slate-300 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  {tab}
-                </button>
-              ))}
+      {/* Main 2-Column Layout: Habit Checklist (Left) + Consistency Calendar (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left 8 Cols: Category Tabs + Habit Cards */}
+        <div className="lg:col-span-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0e1525]/90 border border-white/[0.07]">
+              {(['All', 'Academic', 'Wellness', 'Lab Skills'] as const).map(
+                (cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setActiveCategory(cat)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      activeCategory === cat
+                        ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/30'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                )
+              )}
             </div>
 
-            <span className="text-xs text-slate-400 font-mono shrink-0">
-              Showing {filteredHabits.length} habits
+            <span className="text-xs text-slate-400">
+              Logging for:{' '}
+              <strong className="text-cyan-300">
+                {selectedDate === todayStr ? 'Today' : selectedDate}
+              </strong>
             </span>
           </div>
 
           {filteredHabits.length === 0 ? (
-            <div className="glass-card rounded-3xl p-12 text-center border border-white/10">
-              <CheckSquare className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-              <p className="text-sm font-semibold text-white">No Habits Registered Yet</p>
-              <p className="text-xs text-slate-400 mt-1">
-                Click "+ New Habit" above to add your personal routines (e.g. Math Problem Practice, DLMS Revision).
+            <div className="p-12 rounded-2xl bg-[#0e1525]/60 border border-dashed border-white/[0.1] text-center space-y-2.5">
+              <CheckCircle2 className="w-9 h-9 text-slate-500 mx-auto" />
+              <h3 className="text-base font-semibold text-white">
+                No habits in this category
+              </h3>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                Click &ldquo;+ New Habit&rdquo; to add routines like daily problem solving, circuit simulation practice, or mobility training.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {filteredHabits.map((habit) => {
-                const isCompleted = isHabitCompletedToday(habit.id);
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {filteredHabits.map((habit: any) => {
+                const isDone = completedSet.has(`${habit.id}-${selectedDate}`);
                 return (
                   <div
                     key={habit.id}
-                    className={`glass-card glass-card-hover rounded-3xl p-4 sm:p-5 border transition-all flex items-center justify-between gap-4 ${
-                      isCompleted
-                        ? 'border-cyan-400/30 bg-white/[0.09]'
-                        : 'border-white/15 bg-white/[0.04]'
+                    onClick={() => handleToggleHabit(habit)}
+                    className={`cursor-pointer p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 select-none ${
+                      isDone
+                        ? 'bg-gradient-to-br from-cyan-500/15 to-indigo-500/10 border-cyan-400/40 shadow-[0_0_20px_rgba(34,211,238,0.08)]'
+                        : 'bg-[#0e1525]/85 border-white/[0.07] hover:border-white/[0.18]'
                     }`}
                   >
-                    <div className="flex items-center gap-4 min-w-0 flex-1">
-                      {/* Interactive Checkbox */}
-                      <button
-                        onClick={() => handleToggleHabit(habit.id)}
-                        type="button"
-                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all shrink-0 ${
-                          isCompleted
-                            ? 'bg-cyan-400 text-slate-950 shadow-[0_0_12px_rgba(56,189,248,0.7)]'
-                            : 'border-2 border-slate-400 hover:border-cyan-300'
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-all ${
+                          isDone
+                            ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-400/30'
+                            : 'bg-white/[0.04] border border-white/[0.15] text-transparent'
                         }`}
                       >
-                        {isCompleted && <Check className="w-4 h-4 stroke-[3]" />}
-                      </button>
+                        <Check className="w-4 h-4 stroke-[3]" />
+                      </div>
 
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className={`text-sm sm:text-base font-semibold break-words ${
-                            isCompleted ? 'text-white' : 'text-slate-200'
+                      <div className="min-w-0">
+                        <h3
+                          className={`text-sm font-semibold truncate ${
+                            isDone ? 'text-white' : 'text-slate-200'
                           }`}
                         >
                           {habit.title}
-                        </p>
-                        <div className="flex items-center gap-2 mt-1 text-xs text-slate-400 font-mono flex-wrap">
+                        </h3>
+                        <div className="flex items-center gap-2 mt-1">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
-                              habit.category === 'Academic'
-                                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                                : habit.category === 'Wellness'
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                            }`}
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${getCategoryStyle(
+                              habit.category
+                            )}`}
                           >
                             {habit.category}
                           </span>
-                          <span>·</span>
-                          <span className="flex items-center gap-1 shrink-0">
-                            <Clock className="w-3 h-3 text-slate-400" />
-                            {habit.timeEstimate || '30 min'}
+                          <span className="text-[11px] text-amber-300/90 inline-flex items-center gap-1">
+                            <Flame className="w-3 h-3" />
+                            {habit.currentStreak || 0}d
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Streak Badge & Status */}
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right hidden sm:block">
-                        <span className="text-xs font-mono font-bold text-amber-300 flex items-center gap-1">
-                          🔥 {habit.currentStreak || 0}d
-                        </span>
-                        <span className="text-[10px] text-slate-400">streak</span>
-                      </div>
-
-                      <button
-                        onClick={() => handleToggleHabit(habit.id)}
-                        type="button"
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                          isCompleted
-                            ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-400/30'
-                            : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                        }`}
-                      >
-                        {isCompleted ? 'Completed' : 'Mark Done'}
-                      </button>
-
-                      <button
-                        onClick={() => handleDeleteHabit(habit.id)}
-                        type="button"
-                        className="p-1 text-slate-500 hover:text-rose-400 transition-colors"
-                        title="Delete habit"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteHabit(habit.id);
+                      }}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      title="Delete Habit"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 );
               })}
@@ -382,31 +354,161 @@ export const HabitTrackerView: React.FC = () => {
           )}
         </div>
 
-        {/* Right Column: Dynamic Calendar & Local Focus Insights */}
-        <div className="space-y-6">
-          <HabitCalendar
-            calendarDays={calendarDays}
-            activeDate={activeDate}
-            onSelectDate={setActiveDate}
-          />
-
-          <div className="glass-card rounded-3xl p-6 border border-white/20">
-            <h3 className="text-sm font-semibold text-white mb-2 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
-              <span>Routine Insights</span>
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Consistently checking in habits reinforces active recall and helps maintain your 9.47 CGPA target across all 5 engineering courses.
-            </p>
-            <div className="mt-4 p-3 rounded-2xl bg-white/[0.05] border border-white/10 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Active Habits Today</span>
-              <span className="text-cyan-300 font-mono font-semibold">
-                {completedTodayCount} / {habits.length}
-              </span>
+        {/* Right 4 Cols: Monthly Consistency Calendar */}
+        <div className="lg:col-span-4 p-5 rounded-2xl bg-[#0e1525]/85 border border-white/[0.08] backdrop-blur-xl space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CalendarIcon className="w-4 h-4 text-cyan-400" />
+              <h2 className="text-sm font-bold text-white">Consistency</h2>
             </div>
+            <span className="text-xs font-medium text-cyan-300">
+              {calendarData.monthLabel}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-slate-500">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+              <div key={d}>{d}</div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: calendarData.firstDayOfWeek }).map((_, idx) => (
+              <div key={`empty-${idx}`} className="h-9" />
+            ))}
+
+            {calendarData.days.map(({ day, dateStr, count }) => {
+              const isSelected = dateStr === selectedDate;
+              const isToday = dateStr === todayStr;
+              const allDone = habits.length > 0 && count === habits.length;
+              const partialDone = count > 0 && !allDone;
+
+              return (
+                <button
+                  key={dateStr}
+                  onClick={() => setSelectedDate(dateStr)}
+                  className={`h-9 rounded-xl text-xs font-semibold flex flex-col items-center justify-center relative transition-all ${
+                    isSelected
+                      ? 'bg-cyan-400 text-slate-950 shadow-md shadow-cyan-400/25'
+                      : allDone
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                      : partialDone
+                      ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-400/20'
+                      : isToday
+                      ? 'bg-white/[0.08] text-white border border-white/20'
+                      : 'text-slate-400 hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{day}</span>
+                  {count > 0 && !isSelected && (
+                    <span className="w-1 h-1 rounded-full bg-cyan-400 mt-0.5" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              All Completed
+            </span>
+            <button
+              onClick={() => setSelectedDate(todayStr)}
+              className="text-cyan-400 hover:underline"
+            >
+              Jump to Today
+            </button>
           </div>
         </div>
       </div>
+
+      {/* New Habit Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0e1525] border border-white/[0.1] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Create New Habit</h2>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddHabit} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Habit Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g., 45m Circuit Analysis Practice"
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-sm text-white focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) =>
+                      setCategory(e.target.value as HabitCategory)
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-sm text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="Academic">Academic</option>
+                    <option value="Wellness">Wellness</option>
+                    <option value="Lab Skills">Lab Skills</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Frequency
+                  </label>
+                  <select
+                    value={frequency}
+                    onChange={(e) =>
+                      setFrequency(e.target.value as HabitFrequency)
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/[0.1] text-sm text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="daily">Daily</option>
+                    <option value="weekdays">Weekdays</option>
+                    <option value="weekly">Weekly</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-semibold text-xs"
+                >
+                  Save Habit
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+export default HabitTrackerView;

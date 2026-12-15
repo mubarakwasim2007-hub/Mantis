@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, Plus, Search, Tag, Clock, Trash2, Save, Check } from 'lucide-react';
+import { FileText, Plus, Trash2, Save, Bold, Italic, Underline, List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Heading2, Grid3X3 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, Note } from '../db/db.ts';
 import { saveNote, deleteNote } from '../db/dbService.ts';
@@ -10,9 +10,9 @@ export const NotesView: React.FC = () => {
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
-  const [editCategory, setEditCategory] = useState('EEC');
+  const [editCategory, setEditCategory] = useState('General');
   const [editContent, setEditContent] = useState('');
-  const [savedFeedback, setSavedFeedback] = useState(false);
+  const [graphMode, setGraphMode] = useState(false);
 
   // Active note is either the selected one or first in list
   const activeNote: Note | undefined = notes.find((n) => n.id === selectedNoteId) || notes[0];
@@ -26,9 +26,10 @@ export const NotesView: React.FC = () => {
     } else {
       setSelectedNoteId(null);
       setEditTitle('');
-      setEditCategory('EEC');
+      setEditCategory('General');
       setEditContent('');
     }
+    setGraphMode(false);
     setIsEditing(true);
   };
 
@@ -45,8 +46,6 @@ export const NotesView: React.FC = () => {
 
     setSelectedNoteId(newId);
     setIsEditing(false);
-    setSavedFeedback(true);
-    setTimeout(() => setSavedFeedback(false), 2000);
   };
 
   const handleDelete = async (id?: number) => {
@@ -58,14 +57,21 @@ export const NotesView: React.FC = () => {
     setIsEditing(false);
   };
 
+  const formatContent = (command: string, value?: string) => {
+    const editor = document.getElementById('note-editor');
+    if (!editor) return;
+    editor.focus();
+    document.execCommand(command, false, value);
+  };
+
   return (
-    <div className="flex-1 flex flex-col min-w-0 max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 flex flex-col min-w-0 max-w-[1280px] mx-auto w-full px-6 md:px-10 py-10 space-y-9">
+      <div className="flex items-start justify-between gap-6">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white font-['Plus_Jakarta_Sans']">
+          <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-white font-['Plus_Jakarta_Sans']">
             Course Notes
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1">
+          <p className="text-base md:text-lg text-slate-300 mt-2">
             Lecture notes, formulas & lab observations (IndexedDB Persisted)
           </p>
         </div>
@@ -73,79 +79,80 @@ export const NotesView: React.FC = () => {
         <button
           onClick={() => handleStartEdit()}
           type="button"
-          className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors shadow-lg"
+          className="flex items-center gap-2 px-7 py-3 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-base transition-colors shadow-lg shadow-cyan-500/10"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-5 h-5" />
           <span>New Note</span>
         </button>
       </div>
 
-      {savedFeedback && (
-        <div className="px-4 py-2.5 rounded-2xl bg-teal-500/20 border border-teal-500/40 text-teal-200 text-xs flex items-center gap-2">
-          <Check className="w-4 h-4" />
-          <span>Note saved directly to local IndexedDB.</span>
-        </div>
-      )}
-
       {/* Editor Modal / Panel if isEditing */}
       {isEditing && (
-        <form onSubmit={handleSave} className="glass-card rounded-3xl p-6 border border-cyan-400/40 space-y-4">
+        <form onSubmit={handleSave} className="glass-card rounded-[2rem] p-7 md:p-9 border border-white/10 space-y-6">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
+            <h3 className="text-xl font-semibold text-white">
               {selectedNoteId ? 'Edit Note' : 'Create New Note'}
             </h3>
-            <button
-              type="button"
-              onClick={() => setIsEditing(false)}
-              className="text-xs text-slate-400 hover:text-white"
-            >
+            <button type="button" onClick={() => setIsEditing(false)} className="text-base text-slate-400 hover:text-white">
               Cancel
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-4">
             <input
               type="text"
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
               placeholder="Note title (e.g. DLMS Circuit Logic Analysis)"
-              className="sm:col-span-2 px-4 py-2 text-xs rounded-xl glass-input text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
+              className="px-6 py-4 text-base rounded-2xl glass-input text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-cyan-400"
               autoFocus
               required
             />
-            <select
-              value={editCategory}
-              onChange={(e) => setEditCategory(e.target.value)}
-              className="px-3 py-2 text-xs rounded-xl glass-input text-white bg-slate-900"
-            >
-              <option value="EEC">EEC</option>
-              <option value="DLMS">DLMS</option>
-              <option value="Signals and Systems">Signals and Systems</option>
-              <option value="Maths">Maths</option>
-              <option value="Medical Physics">Medical Physics</option>
-              <option value="General">General</option>
-            </select>
           </div>
 
-          <textarea
-            value={editContent}
-            onChange={(e) => setEditContent(e.target.value)}
-            placeholder="Write your observation notes, key equations, and formulas..."
-            rows={6}
-            className="w-full px-4 py-2.5 text-xs rounded-xl glass-input text-white focus:outline-none focus:ring-1 focus:ring-cyan-400 font-sans leading-relaxed"
-          />
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#111827] shadow-2xl">
+            <div className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-[#182235] px-3 py-2 text-slate-300">
+              <button type="button" onClick={() => formatContent('bold')} aria-label="Bold" className="toolbar-button"><Bold /></button>
+              <button type="button" onClick={() => formatContent('italic')} aria-label="Italic" className="toolbar-button"><Italic /></button>
+              <button type="button" onClick={() => formatContent('underline')} aria-label="Underline" className="toolbar-button"><Underline /></button>
+              <span className="mx-1 h-6 w-px bg-white/10" />
+              <button type="button" onClick={() => formatContent('formatBlock', 'h2')} aria-label="Heading" className="toolbar-button"><Heading2 /></button>
+              <button type="button" onClick={() => formatContent('insertUnorderedList')} aria-label="Bulleted list" className="toolbar-button"><List /></button>
+              <button type="button" onClick={() => formatContent('insertOrderedList')} aria-label="Numbered list" className="toolbar-button"><ListOrdered /></button>
+              <span className="mx-1 h-6 w-px bg-white/10" />
+              <button type="button" onClick={() => formatContent('justifyLeft')} aria-label="Align left" className="toolbar-button"><AlignLeft /></button>
+              <button type="button" onClick={() => formatContent('justifyCenter')} aria-label="Align center" className="toolbar-button"><AlignCenter /></button>
+              <button type="button" onClick={() => formatContent('justifyRight')} aria-label="Align right" className="toolbar-button"><AlignRight /></button>
+              <button type="button" onClick={() => setGraphMode((enabled) => !enabled)} aria-label="Toggle graph paper" aria-pressed={graphMode} className={`toolbar-button ${graphMode ? 'toolbar-button-active' : ''}`}><Grid3X3 /></button>
+              <select aria-label="Text style" defaultValue="p" onChange={(e) => formatContent('formatBlock', e.target.value)} className="ml-auto rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs text-slate-300 outline-none">
+                <option value="p">Normal</option>
+                <option value="h2">Heading</option>
+                <option value="blockquote">Quote</option>
+              </select>
+            </div>
+            <div
+              id="note-editor"
+              className={`note-editor min-h-[360px] whitespace-pre-wrap bg-[#f8fafc] px-8 py-7 text-base leading-8 text-slate-800 outline-none empty:before:text-slate-400 empty:before:content-[attr(data-placeholder)] ${graphMode ? 'note-editor-graph' : ''}`}
+              contentEditable
+              suppressContentEditableWarning
+              data-placeholder="Write your observation notes, key equations, and formulas..."
+              onInput={(e) => setEditContent(e.currentTarget.innerText)}
+            >
+              {editContent}
+            </div>
+          </div>
 
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs"
+              className="px-5 py-3 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 text-base"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              className="px-6 py-3 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-base flex items-center gap-2"
             >
               <Save className="w-3.5 h-3.5" />
               <span>Save to IndexedDB</span>

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Search,
-  Bell,
   MoreHorizontal,
   CheckCircle2,
   Calendar,
@@ -15,10 +14,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, Habit, Task, Goal, StudySession, HabitLog } from '../db/db.ts';
 import {
   addHabit,
+  addTask,
   toggleHabitLog,
   getTodayDateString,
 } from '../db/dbService.ts';
 import { NavTab } from './Sidebar.tsx';
+import { startPomodoro } from '../db/focusService.ts';
+import { ProfileModal, profileName, useProfile } from './profile.tsx';
 
 interface DashboardGridProps {
   onNavigate?: (tab: NavTab) => void;
@@ -36,10 +38,13 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
 
   // Local UI state
   const [searchQuery, setSearchQuery] = useState('');
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activeMenuCard, setActiveMenuCard] = useState<string | null>(null);
   const [newHabitText, setNewHabitText] = useState('');
   const [showAddHabit, setShowAddHabit] = useState(false);
+  const [showQuickTask, setShowQuickTask] = useState(false);
+  const [quickTaskTitle, setQuickTaskTitle] = useState('');
+  const profile = useProfile();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   // Check if a habit is completed today
   const isHabitCompletedToday = (habitId?: number): boolean => {
@@ -72,6 +77,23 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
     setShowAddHabit(false);
   };
 
+  const handleQuickTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = quickTaskTitle.trim();
+    if (!title) return;
+    await addTask({
+      title,
+      status: 'pending',
+      priority: 'Regular',
+      urgency: 'medium',
+      dueDate: todayStr,
+      estimatedMinutes: 30,
+      actualMinutes: 0,
+    });
+    setQuickTaskTitle('');
+    setShowQuickTask(false);
+  };
+
   // Dynamically calculate study hours from Dexie studySessions
   const actualMinutes = studySessions.reduce((sum, s) => sum + (s.minutesSpent || 0), 0);
   const plannedMinutes = studySessions.reduce((sum, s) => sum + (s.plannedMinutes || 0), 0);
@@ -87,6 +109,11 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
 
   const completedTasksCount = tasks.filter((t) => t.status === 'completed').length;
   const totalTasks = tasks.length;
+  const completedTasksToday = tasks.filter((task) => task.status === 'completed').length;
+  const pendingTasksCount = tasks.filter((task) => task.status !== 'completed').length;
+  const overdueTasksCount = tasks.filter(
+    (task) => task.status !== 'completed' && task.dueDate && task.dueDate < todayStr
+  ).length;
 
   const totalMilestones = totalHabits + totalTasks;
   const completedMilestones = completedHabitsCount + completedTasksCount;
@@ -146,6 +173,8 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
     month: 'long',
     year: 'numeric',
   });
+  const currentHour = new Date().getHours();
+  const greeting = currentHour < 12 ? 'Good morning' : currentHour < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
     <div className="flex-1 flex flex-col min-w-0 max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6">
@@ -157,20 +186,19 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-4">
-          {/* Notifications button */}
-          <div className="relative">
+        <div>
+          {/* Notifications and profile moved to the top navigation bar. */}
+          <div className="hidden">
             <button
-              onClick={() => setNotificationsOpen(!notificationsOpen)}
               type="button"
               className="relative p-2.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/20 text-slate-200 hover:text-white transition-all backdrop-blur-md shadow-lg"
               title="Notifications"
             >
-              <Bell className="w-5 h-5" />
+              <span className="w-5 h-5" />
             </button>
 
             {/* Notifications Dropdown */}
-            {notificationsOpen && (
+            {false && (
               <div className="absolute right-0 mt-3 w-80 rounded-3xl glass-card p-4 z-50 shadow-2xl border border-white/25">
                 <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
                   <span className="text-sm font-semibold text-white">Notifications</span>
@@ -186,8 +214,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
             )}
           </div>
 
-          {/* Real User Profile Monogram */}
-          <div className="flex items-center gap-3 pl-2">
+          <div className="hidden">
             <div className="relative group">
               <div className="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-500 via-blue-500 to-indigo-600 flex items-center justify-center text-slate-950 font-bold text-sm shadow-[0_0_15px_rgba(56,189,248,0.4)] border border-cyan-300 transition-transform group-hover:scale-105">
                 MW
@@ -196,7 +223,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
             </div>
             <div className="hidden lg:block text-left">
               <p className="text-xs font-semibold text-white leading-tight">Mohammed Wasim M</p>
-              <p className="text-[11px] text-cyan-300 font-mono">2nd Year • 3rd Sem</p>
+              <p className="text-[11px] text-cyan-300 font-mono">2nd Year • 4th Sem</p>
             </div>
           </div>
         </div>
@@ -207,7 +234,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 relative z-10 min-w-0">
           <div className="min-w-0 flex-1">
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight break-words">
-              Welcome Back, Mohammed Wasim M!
+              {greeting}, {profileName(profile)}!
             </h2>
             <div className="flex flex-wrap items-center gap-2 mt-2 text-xs sm:text-sm text-slate-300 min-w-0">
               <div className="flex items-center gap-2 shrink-0">
@@ -215,7 +242,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
                 <span>Today, {currentDateFormatted}</span>
               </div>
               <span className="text-slate-500 hidden sm:inline">·</span>
-              <span className="text-cyan-300/90 font-mono truncate">SRMIST Trichy • B.Tech Biomedical Engineering</span>
+              {(profile.college || profile.campus || profile.course) && <span className="text-cyan-300/90 font-mono truncate">{[profile.college, profile.campus, profile.course].filter(Boolean).join(' • ')}</span>}
             </div>
           </div>
 
@@ -237,11 +264,30 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
                 Search
               </button>
             </div>
+            <div className="flex items-center justify-end gap-2 mt-2">
+              <button type="button" onClick={() => setProfileOpen(true)} className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-semibold text-cyan-200">Edit Profile</button>
+              <button type="button" onClick={() => setShowQuickTask((open) => !open)} className="px-3 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-[11px] font-semibold text-slate-200">Quick task</button>
+              <button type="button" onClick={async () => { await startPomodoro(); onNavigate?.('focus'); }} className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-semibold text-cyan-200">Start focus</button>
+            </div>
+            {showQuickTask && (
+              <form onSubmit={handleQuickTask} className="flex items-center gap-2 mt-2">
+                <input autoFocus value={quickTaskTitle} onChange={(e) => setQuickTaskTitle(e.target.value)} placeholder="Task title" className="min-w-0 flex-1 px-3 py-1.5 text-xs rounded-xl glass-input text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-cyan-400" />
+                <button type="submit" className="px-3 py-1.5 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold">Add</button>
+              </form>
+            )}
           </div>
         </div>
 
         {/* Ambient decorative glow inside greeting card */}
         <div className="absolute -top-16 -right-16 w-56 h-56 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+      </section>
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} profile={profile} />
+
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="glass-card rounded-2xl p-4"><p className="text-[11px] text-slate-400">Completed tasks</p><p className="mt-1 text-2xl font-bold text-white">{completedTasksToday}</p><p className="text-[10px] text-cyan-300 mt-1">from {totalTasks} total</p></div>
+        <div className="glass-card rounded-2xl p-4"><p className="text-[11px] text-slate-400">Pending tasks</p><p className="mt-1 text-2xl font-bold text-white">{pendingTasksCount}</p><p className="text-[10px] text-slate-400 mt-1">still to finish</p></div>
+        <div className="glass-card rounded-2xl p-4"><p className="text-[11px] text-slate-400">Overdue</p><p className={`mt-1 text-2xl font-bold ${overdueTasksCount ? 'text-rose-300' : 'text-white'}`}>{overdueTasksCount}</p><p className="text-[10px] text-slate-400 mt-1">needs attention</p></div>
+        <div className="glass-card rounded-2xl p-4"><p className="text-[11px] text-slate-400">Focus today</p><p className="mt-1 text-2xl font-bold text-white">{actualHours}h</p><p className="text-[10px] text-cyan-300 mt-1">{studySessions.length} sessions</p></div>
       </section>
 
       {/* Main Grid: 3 Columns x 2 Rows */}
@@ -462,7 +508,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
 
           <div className="mt-3 text-right">
             <button
-              onClick={() => onNavigate?.('study-planner')}
+              onClick={() => onNavigate?.('planner')}
               type="button"
               className="text-[11px] text-cyan-300 hover:text-cyan-200 cursor-pointer font-medium"
             >
@@ -629,7 +675,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
           <div className="mt-3 pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
             <span>Completed <span className="font-mono text-cyan-300">{completedHabitsCount}/{totalHabits}</span></span>
             <button
-              onClick={() => onNavigate?.('habit-tracker')}
+              onClick={() => onNavigate?.('habits')}
               type="button"
               className="text-cyan-300 hover:text-white font-medium"
             >

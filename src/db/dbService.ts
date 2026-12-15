@@ -1,4 +1,4 @@
-import { db, Subject, Task, Habit, HabitLog, Goal, Note, StudySession } from './db.ts';
+import { db, Subject, Task, Habit, HabitLog, Goal, Note, StudySession, CalendarEvent } from './db.ts';
 
 // Dynamic current date in 'YYYY-MM-DD' format
 export const getTodayDateString = (date: Date = new Date()): string => {
@@ -10,59 +10,15 @@ export const getTodayDateString = (date: Date = new Date()): string => {
 
 export const getFormattedDate = getTodayDateString;
 
-// The 5 real subjects for Mohammed Wasim M (B.Tech Biomedical Engineering, 2nd Year, 3rd Sem)
-export const REAL_INITIAL_SUBJECTS: Omit<Subject, 'id'>[] = [
-  {
-    name: 'EEC',
-    code: 'EEC',
-    priority: 'High',
-    targetHours: 4,
-    color: 'border-l-cyan-400',
-    status: 'Core Subject',
-  },
-  {
-    name: 'DLMS',
-    code: 'DLMS',
-    priority: 'High',
-    targetHours: 4,
-    color: 'border-l-indigo-400',
-    status: 'Core Subject',
-  },
-  {
-    name: 'Signals and Systems',
-    code: 'Signals and Systems',
-    priority: 'High',
-    targetHours: 4,
-    color: 'border-l-blue-400',
-    status: 'Core Subject',
-  },
-  {
-    name: 'Maths',
-    code: 'Maths',
-    priority: 'High',
-    targetHours: 4,
-    color: 'border-l-emerald-400',
-    status: 'Engineering Mathematics',
-  },
-  {
-    name: 'Medical Physics',
-    code: 'Medical Physics',
-    priority: 'High',
-    targetHours: 4,
-    color: 'border-l-amber-400',
-    status: 'Biomedical Core',
-  },
-];
-
-const CLEANUP_KEY = 'mantis_db_clean_real_user_v3';
+const CLEANUP_KEY = 'mantis_db_clean_preloaded_subjects_v4';
 
 let seedPromise: Promise<void> | null = null;
 
 /**
  * Initializes the database:
  * 1. Purges any historical mock / test / fake data from previous sessions.
- * 2. Seeds ONLY the five real subjects.
- * 3. Keeps tasks, habits, goals, notes, and study sessions completely clean for real user entries.
+ * 2. Removes preloaded subjects.
+ * 3. Keeps the remaining tables available for real user entries.
  */
 export function seedDefaultData(): Promise<void> {
   if (seedPromise) return seedPromise;
@@ -74,31 +30,9 @@ export function seedDefaultData(): Promise<void> {
       const alreadyCleaned = localStorage.getItem(CLEANUP_KEY);
 
       if (!alreadyCleaned) {
-        // Complete purge of any mock/demo data from IndexedDB
-        await db.transaction(
-          'rw',
-          [db.subjects, db.tasks, db.habits, db.habitLogs, db.goals, db.notes, db.studySessions],
-          async () => {
-            await db.subjects.clear();
-            await db.tasks.clear();
-            await db.habits.clear();
-            await db.habitLogs.clear();
-            await db.goals.clear();
-            await db.notes.clear();
-            await db.studySessions.clear();
-
-            // Insert ONLY the 5 real subjects
-            await db.subjects.bulkAdd(REAL_INITIAL_SUBJECTS);
-          }
-        );
+        await db.subjects.clear();
         localStorage.setItem(CLEANUP_KEY, 'true');
         return;
-      }
-
-      // If already cleaned, verify the 5 real subjects are present if subjects table is empty
-      const subjectCount = await db.subjects.count();
-      if (subjectCount === 0) {
-        await db.subjects.bulkAdd(REAL_INITIAL_SUBJECTS);
       }
     } catch (err) {
       console.warn('Database initialization note:', err);
@@ -325,4 +259,21 @@ export async function getTodayStudyStats(date: string = getTodayDateString()): P
     actualHours: Number((actualMinutes / 60).toFixed(1)),
     plannedHours: Number((plannedMinutes / 60).toFixed(1)),
   };
+}
+
+export async function getCalendarEvents(): Promise<CalendarEvent[]> {
+  await seedDefaultData();
+  return db.calendarEvents.toArray();
+}
+
+export async function addCalendarEvent(event: Omit<CalendarEvent, 'id'>): Promise<number> {
+  return db.calendarEvents.add(event);
+}
+
+export async function updateCalendarEvent(id: number, updates: Partial<CalendarEvent>): Promise<number> {
+  return db.calendarEvents.update(id, { ...updates, updatedAt: new Date().toISOString() });
+}
+
+export async function deleteCalendarEvent(id: number): Promise<void> {
+  await db.calendarEvents.delete(id);
 }
