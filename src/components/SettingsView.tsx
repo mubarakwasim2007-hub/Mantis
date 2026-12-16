@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Settings, Moon, Bell, Shield, User, Sliders, RotateCcw, Save, Download, Upload } from 'lucide-react';
+import { Keyboard, Shield, Sliders, RotateCcw, Save, Download, Upload } from 'lucide-react';
 import { db } from '../db/db.ts';
 import { createBackup, restoreBackup, validateBackup } from '../db/backupService.ts';
 import { ProfileModal, ProfileSummary, useProfile } from './profile.tsx';
@@ -141,6 +141,49 @@ export const SettingsView: React.FC = () => {
               />
             </button>
           </div>
+        </div>
+
+        {/* Keyboard Shortcuts Section */}
+        <div className="pt-4 border-t border-white/10 space-y-3">
+          <h4 className="text-sm font-semibold text-white flex items-center gap-2">
+            <Keyboard className="w-4 h-4 text-violet-300" />
+            <span>Keyboard Shortcuts</span>
+          </h4>
+          <p className="text-xs text-slate-400">
+            Use these shortcuts to move quickly between search and capture.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[
+              ['Open search', 'Ctrl / Cmd', 'K'],
+              ['Quick capture', 'Ctrl / Cmd', 'N'],
+              ['Close a dialog', 'Esc', ''],
+              ['Move in search', 'Arrow Up / Down', ''],
+              ['Open selected result', 'Enter', ''],
+            ].map(([action, modifier, key]) => (
+              <div
+                key={action}
+                className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2"
+              >
+                <span className="text-xs font-medium text-slate-300">{action}</span>
+                <span className="flex shrink-0 items-center gap-1.5 text-[10px] text-slate-400">
+                  <kbd className="rounded-md border border-white/10 bg-black/25 px-2 py-1 font-mono text-slate-200">
+                    {modifier}
+                  </kbd>
+                  {key && (
+                    <>
+                      <span>+</span>
+                      <kbd className="rounded-md border border-white/10 bg-black/25 px-2 py-1 font-mono text-slate-200">
+                        {key}
+                      </kbd>
+                    </>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Ctrl/Cmd+N is available outside text fields so it does not interrupt typing.
+          </p>
         </div>
 
         {/* Database & Privacy Section */}
