@@ -18,7 +18,18 @@ type HabitFrequency = 'daily' | 'weekdays' | 'weekly';
 
 export const HabitTrackerView: React.FC = () => {
   const habits = useLiveQuery(() => db.habits.toArray(), []) || [];
-  const habitLogs = useLiveQuery(() => db.habitLogs.toArray(), []) || [];
+  const habitLogSummary = useLiveQuery(async () => {
+    const now = new Date();
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const nextMonthStart = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-01`;
+    const [logs, total] = await Promise.all([
+      db.habitLogs.where('date').between(monthStart, nextMonthStart, true, false).toArray(),
+      db.habitLogs.count(),
+    ]);
+    return { logs, total };
+  }, []) || { logs: [], total: 0 };
+  const habitLogs = habitLogSummary.logs;
 
   const [activeCategory, setActiveCategory] = useState<'All' | HabitCategory>(
     'All'
@@ -36,16 +47,28 @@ export const HabitTrackerView: React.FC = () => {
 
   const todayStr = new Date().toISOString().split('T')[0];
 
-  // Set of "habitId-date" strings for O(1) lookup
-  const completedSet = useMemo(() => {
+  // O(1) completion lookups and per-date counts for existing habits.
+  const { completedSet, completedCountByDate } = useMemo(() => {
     const set = new Set<string>();
+    const counts = new Map<string, number>();
+    const countedKeys = new Set<string>();
+    const habitIds = new Set(
+      habits
+        .map((habit: any) => habit.id)
+        .filter((habitId: unknown): habitId is number => typeof habitId === 'number')
+    );
     habitLogs.forEach((log: any) => {
       if (log.completed !== false) {
-        set.add(`${log.habitId}-${log.date}`);
+        const key = `${log.habitId}-${log.date}`;
+        set.add(key);
+        if (habitIds.has(log.habitId) && !countedKeys.has(key)) {
+          countedKeys.add(key);
+          counts.set(log.date, (counts.get(log.date) || 0) + 1);
+        }
       }
     });
-    return set;
-  }, [habitLogs]);
+    return { completedSet: set, completedCountByDate: counts };
+  }, [habitLogs, habits]);
 
   const filteredHabits = useMemo(() => {
     if (activeCategory === 'All') return habits;
@@ -53,25 +76,26 @@ export const HabitTrackerView: React.FC = () => {
   }, [habits, activeCategory]);
 
   // Metrics
-  const completedOnSelectedDate = habits.filter((h: any) =>
-    completedSet.has(`${h.id}-${selectedDate}`)
-  ).length;
+  const completedOnSelectedDate =
+    completedCountByDate.get(selectedDate) || 0;
 
   const dailyPct =
     habits.length > 0
       ? Math.round((completedOnSelectedDate / habits.length) * 100)
       : 0;
 
-  const longestStreak = habits.reduce(
-    (max: number, h: any) =>
-      Math.max(max, Number(h.bestStreak) || Number(h.currentStreak) || 0),
-    0
-  );
-
-  const activeStreak = habits.reduce(
-    (max: number, h: any) => Math.max(max, Number(h.currentStreak) || 0),
-    0
-  );
+  const { longestStreak, activeStreak } = useMemo(() => {
+    let longest = 0;
+    let active = 0;
+    habits.forEach((habit: any) => {
+      longest = Math.max(
+        longest,
+        Number(habit.bestStreak) || Number(habit.currentStreak) || 0
+      );
+      active = Math.max(active, Number(habit.currentStreak) || 0);
+    });
+    return { longestStreak: longest, activeStreak: active };
+  }, [habits]);
 
   // Toggle Habit Check-in for Selected Date
   const handleToggleHabit = async (habit: any) => {
@@ -122,9 +146,10 @@ export const HabitTrackerView: React.FC = () => {
   };
 
   const handleDeleteHabit = async (id: number) => {
-    await db.habits.delete(id);
-    const logsToDelete = habitLogs.filter((l: any) => l.habitId === id);
-    await Promise.all(logsToDelete.map((l: any) => db.habitLogs.delete(l.id)));
+    await db.transaction('rw', db.habits, db.habitLogs, async () => {
+      await db.habits.delete(id);
+      await db.habitLogs.where('habitId').equals(id).delete();
+    });
   };
 
   // Build Calendar Days for Current Month
@@ -144,14 +169,12 @@ export const HabitTrackerView: React.FC = () => {
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(
         d
       ).padStart(2, '0')}`;
-      const count = habits.filter((h: any) =>
-        completedSet.has(`${h.id}-${dateStr}`)
-      ).length;
+      const count = completedCountByDate.get(dateStr) || 0;
       days.push({ day: d, dateStr, count });
     }
 
     return { firstDayOfWeek, days, monthLabel };
-  }, [habits, completedSet]);
+  }, [completedCountByDate]);
 
   const getCategoryStyle = (cat: string) => {
     switch (cat) {
@@ -231,7 +254,7 @@ export const HabitTrackerView: React.FC = () => {
             <span>Total Check-ins</span>
             <Sparkles className="w-4 h-4 text-emerald-400" />
           </div>
-          <p className="text-2xl font-bold text-white">{habitLogs.length}</p>
+            <p className="text-2xl font-bold text-white">{habitLogSummary.total}</p>
           <p className="text-[11px] text-emerald-400/80 mt-1">
             Stored locally on device
           </p>

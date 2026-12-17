@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Search,
   MoreHorizontal,
@@ -28,16 +28,53 @@ interface DashboardGridProps {
 
 export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
   const todayStr = getTodayDateString();
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Query IndexedDB live state without mock seed triggers
   const habits = useLiveQuery(() => db.habits.toArray(), []) || [];
   const todayLogs = useLiveQuery(() => db.habitLogs.where('date').equals(todayStr).toArray(), [todayStr]) || [];
-  const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
-  const goals = useLiveQuery(() => db.goals.toArray(), []) || [];
+  const taskSummary = useLiveQuery(async () => {
+    const pendingStatuses: Task['status'][] = ['pending', 'in_progress'];
+    const [total, completed, pending, overdue, priority1, priority2, notes, regular, pendingTasks] =
+      await Promise.all([
+        db.tasks.count(),
+        db.tasks.where('status').equals('completed').count(),
+        db.tasks.where('status').anyOf(pendingStatuses).count(),
+        db.tasks.where('dueDate').below(todayStr).and((task) => task.status !== 'completed').count(),
+        db.tasks.where('priority').equals('Priority 1').count(),
+        db.tasks.where('priority').equals('Priority 2').count(),
+        db.tasks.where('priority').equals('Notes').count(),
+        db.tasks.where('priority').equals('Regular').count(),
+        db.tasks.where('status').anyOf(pendingStatuses).sortBy('dueDate'),
+      ]);
+
+    return {
+      total,
+      completed,
+      pending,
+      overdue,
+      priority1,
+      priority2,
+      notes,
+      regular,
+      topDeadlines: pendingTasks,
+    };
+  }, [todayStr]);
+  const tasks = taskSummary || {
+    total: 0,
+    completed: 0,
+    pending: 0,
+    overdue: 0,
+    priority1: 0,
+    priority2: 0,
+    notes: 0,
+    regular: 0,
+    topDeadlines: [],
+  };
+  const goals = useLiveQuery(() => db.goals.toCollection().limit(3).toArray(), []) || [];
   const studySessions = useLiveQuery(() => db.studySessions.where('date').equals(todayStr).toArray(), [todayStr]) || [];
 
   // Local UI state
-  const [searchQuery, setSearchQuery] = useState('');
   const [activeMenuCard, setActiveMenuCard] = useState<string | null>(null);
   const [newHabitText, setNewHabitText] = useState('');
   const [showAddHabit, setShowAddHabit] = useState(false);
@@ -46,12 +83,16 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
   const profile = useProfile();
   const [profileOpen, setProfileOpen] = useState(false);
 
-  // Check if a habit is completed today
-  const isHabitCompletedToday = (habitId?: number): boolean => {
-    if (!habitId) return false;
-    const log = todayLogs.find((l) => l.habitId === habitId);
-    return !!log?.completed;
-  };
+  const completedTodayHabitIds = useMemo(
+    () =>
+      new Set(
+        todayLogs
+          .filter((log) => log.completed)
+          .map((log) => log.habitId)
+          .filter((habitId): habitId is number => typeof habitId === 'number')
+      ),
+    [todayLogs]
+  );
 
   const handleToggleHabit = async (habitId?: number) => {
     if (!habitId) return;
@@ -95,25 +136,47 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
   };
 
   // Dynamically calculate study hours from Dexie studySessions
-  const actualMinutes = studySessions.reduce((sum, s) => sum + (s.minutesSpent || 0), 0);
-  const plannedMinutes = studySessions.reduce((sum, s) => sum + (s.plannedMinutes || 0), 0);
-  const actualHours = Number((actualMinutes / 60).toFixed(1));
-  const plannedHours = Number((plannedMinutes / 60).toFixed(1));
+  const studyTotals = useMemo(() => {
+    let actualMinutes = 0;
+    let plannedMinutes = 0;
+    studySessions.forEach((session) => {
+      actualMinutes += session.minutesSpent || 0;
+      plannedMinutes += session.plannedMinutes || 0;
+    });
+    return {
+      actualMinutes,
+      plannedMinutes,
+      actualHours: Number((actualMinutes / 60).toFixed(1)),
+      plannedHours: Number((plannedMinutes / 60).toFixed(1)),
+    };
+  }, [studySessions]);
+  const { actualHours, plannedHours } = studyTotals;
 
   // Streak calculation from real active habits
-  const streakDays = habits.length > 0 ? Math.max(...habits.map((h) => h.currentStreak || 0), 0) : 0;
+  const streakDays = useMemo(
+    () =>
+      habits.length > 0
+        ? Math.max(...habits.map((habit) => habit.currentStreak || 0), 0)
+        : 0,
+    [habits]
+  );
 
   // Dynamic Task & Habit completion percentage calculation
-  const completedHabitsCount = habits.filter((h) => isHabitCompletedToday(h.id)).length;
+  const completedHabitsCount = useMemo(
+    () =>
+      habits.filter(
+        (habit) =>
+          habit.id !== undefined && completedTodayHabitIds.has(habit.id)
+      ).length,
+    [habits, completedTodayHabitIds]
+  );
   const totalHabits = habits.length;
 
-  const completedTasksCount = tasks.filter((t) => t.status === 'completed').length;
-  const totalTasks = tasks.length;
-  const completedTasksToday = tasks.filter((task) => task.status === 'completed').length;
-  const pendingTasksCount = tasks.filter((task) => task.status !== 'completed').length;
-  const overdueTasksCount = tasks.filter(
-    (task) => task.status !== 'completed' && task.dueDate && task.dueDate < todayStr
-  ).length;
+  const completedTasksCount = tasks.completed;
+  const totalTasks = tasks.total;
+  const completedTasksToday = tasks.completed;
+  const pendingTasksCount = tasks.pending;
+  const overdueTasksCount = tasks.overdue;
 
   const totalMilestones = totalHabits + totalTasks;
   const completedMilestones = completedHabitsCount + completedTasksCount;
@@ -121,32 +184,38 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
     totalMilestones > 0 ? Math.round((completedMilestones / totalMilestones) * 100) : 0;
 
   // Filter tasks for upcoming deadlines (Top Right card)
-  const pendingTasks = tasks.filter((t) => {
-    if (t.status === 'completed') return false;
-    return searchQuery ? t.title.toLowerCase().includes(searchQuery.toLowerCase()) : true;
-  });
-
-  const topDeadlines = pendingTasks.slice(0, 4).map((t, idx) => ({
-    id: t.id ? String(t.id) : `t_${idx}`,
-    number: idx + 1,
-    title: t.title,
-    tag: t.priority === 'Priority 1' ? 'Priority 1' : t.priority === 'Priority 2' ? 'Priority 2' : 'Notes',
-    tagColor:
-      t.priority === 'Priority 1'
-        ? ('red' as const)
-        : t.priority === 'Priority 2'
-        ? ('green' as const)
-        : t.priority === 'Notes'
-        ? ('orange' as const)
-        : ('blue' as const),
-    dueText: t.courseCode ? `${t.courseCode} · ${t.dueDate}` : t.dueDate,
-  }));
+  const topDeadlines = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+    return tasks.topDeadlines
+      .filter((task) => !search || task.title.toLowerCase().includes(search))
+      .slice(0, 4)
+      .map((task, idx) => ({
+        id: task.id ? String(task.id) : `t_${idx}`,
+        number: idx + 1,
+        title: task.title,
+        tag:
+          task.priority === 'Priority 1'
+            ? 'Priority 1'
+            : task.priority === 'Priority 2'
+              ? 'Priority 2'
+              : 'Notes',
+        tagColor:
+          task.priority === 'Priority 1'
+            ? ('red' as const)
+            : task.priority === 'Priority 2'
+              ? ('green' as const)
+              : task.priority === 'Notes'
+                ? ('orange' as const)
+                : ('blue' as const),
+        dueText: task.courseCode ? `${task.courseCode} · ${task.dueDate}` : task.dueDate,
+      }));
+  }, [tasks.topDeadlines, searchQuery]);
 
   // Summary breakdown of tasks strictly from real IndexedDB tasks
-  const priority1Count = tasks.filter((t) => t.priority === 'Priority 1').length;
-  const priority2Count = tasks.filter((t) => t.priority === 'Priority 2').length;
-  const notesCount = tasks.filter((t) => t.priority === 'Notes').length;
-  const regularCount = tasks.filter((t) => t.priority === 'Regular').length;
+  const priority1Count = tasks.priority1;
+  const priority2Count = tasks.priority2;
+  const notesCount = tasks.notes;
+  const regularCount = tasks.regular;
 
   const summaryDeadlines = [
     { id: 's1', badgeColor: 'red' as const, title: 'Priority 1 Deadlines', count: priority1Count },
@@ -512,7 +581,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
               type="button"
               className="text-[11px] text-cyan-300 hover:text-cyan-200 cursor-pointer font-medium"
             >
-              View all {tasks.length} tasks →
+              View all {tasks.total} tasks →
             </button>
           </div>
         </div>
@@ -573,7 +642,7 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
 
           <div className="mt-3 pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
             <span>Total Tasks</span>
-            <span className="font-mono text-white font-semibold">{tasks.length} Active in IndexedDB</span>
+            <span className="font-mono text-white font-semibold">{tasks.total} Active in IndexedDB</span>
           </div>
         </div>
 
@@ -612,7 +681,9 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({ onNavigate }) => {
               </div>
             ) : (
               habits.slice(0, 3).map((habit) => {
-                const isDone = isHabitCompletedToday(habit.id);
+                const isDone =
+                  habit.id !== undefined &&
+                  completedTodayHabitIds.has(habit.id);
                 return (
                   <button
                     key={habit.id}

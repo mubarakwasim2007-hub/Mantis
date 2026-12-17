@@ -49,25 +49,43 @@ export const GoalsView: React.FC = () => {
 
   const computeProgress = (milestones: Milestone[] = []) => {
     if (!milestones || milestones.length === 0) return 0;
-    const done = milestones.filter((m) => m.done).length;
+    let done = 0;
+    for (const milestone of milestones) {
+      if (milestone.done) done++;
+    }
     return Math.round((done / milestones.length) * 100);
   };
 
+  const goalProgress = useMemo(
+    () =>
+      new Map(
+        goals.map((goal: any) => [
+          goal.id,
+          computeProgress(goal.milestones),
+        ])
+      ),
+    [goals]
+  );
+
   // Global KPIs
-  const totalGoals = goals.length;
-  const completedGoals = goals.filter(
-    (g: any) =>
-      g.milestones?.length > 0 && computeProgress(g.milestones) === 100
-  ).length;
-  const avgProgress =
-    totalGoals > 0
-      ? Math.round(
-          goals.reduce(
-            (sum: number, g: any) => sum + computeProgress(g.milestones),
-            0
-          ) / totalGoals
-        )
-      : 0;
+  const goalSummary = useMemo(() => {
+    let completedGoals = 0;
+    let progressTotal = 0;
+    goals.forEach((goal: any) => {
+      const progress = goalProgress.get(goal.id) || 0;
+      if ((goal.milestones?.length || 0) > 0 && progress === 100) {
+        completedGoals++;
+      }
+      progressTotal += progress;
+    });
+    return {
+      totalGoals: goals.length,
+      completedGoals,
+      avgProgress:
+        goals.length > 0 ? Math.round(progressTotal / goals.length) : 0,
+    };
+  }, [goals, goalProgress]);
+  const { totalGoals, completedGoals, avgProgress } = goalSummary;
 
   const handleCreateGoal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,7 +250,7 @@ export const GoalsView: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredGoals.map((goal: any) => {
-            const pct = computeProgress(goal.milestones);
+            const pct = goalProgress.get(goal.id) || 0;
             const goalHorizon = goal.category || goal.horizon || 'Current';
 
             return (

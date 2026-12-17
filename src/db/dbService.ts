@@ -10,15 +10,16 @@ export const getTodayDateString = (date: Date = new Date()): string => {
 
 export const getFormattedDate = getTodayDateString;
 
-const CLEANUP_KEY = 'mantis_db_clean_preloaded_subjects_v4';
-
 let seedPromise: Promise<void> | null = null;
 
 /**
- * Initializes the database:
- * 1. Purges any historical mock / test / fake data from previous sessions.
- * 2. Removes preloaded subjects.
- * 3. Keeps the remaining tables available for real user entries.
+ * Initializes the database without modifying user data.
+ *
+ * The legacy localStorage cleanup flag is intentionally not consulted here.
+ * A missing, malformed, or inaccessible browser-storage flag cannot establish
+ * that IndexedDB contains disposable data, so it must never trigger a delete.
+ * Dexie open is idempotent and schema/migration handling remains owned by
+ * MantisDatabase.
  */
 export function seedDefaultData(): Promise<void> {
   if (seedPromise) return seedPromise;
@@ -26,14 +27,6 @@ export function seedDefaultData(): Promise<void> {
   seedPromise = (async () => {
     try {
       await db.open();
-
-      const alreadyCleaned = localStorage.getItem(CLEANUP_KEY);
-
-      if (!alreadyCleaned) {
-        await db.subjects.clear();
-        localStorage.setItem(CLEANUP_KEY, 'true');
-        return;
-      }
     } catch (err) {
       console.warn('Database initialization note:', err);
     }

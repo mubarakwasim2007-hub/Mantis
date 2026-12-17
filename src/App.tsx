@@ -3,21 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { Sidebar, NavTab } from './components/Sidebar.tsx';
-import { DashboardGrid } from './components/DashboardGrid.tsx';
-import { HabitTrackerView } from './components/HabitTrackerView.tsx';
-import { GoalsView } from './components/GoalsView.tsx';
-import { StudyPlannerView } from './components/StudyPlannerView.tsx';
-import { NotesView } from './components/NotesView.tsx';
-import { AnalyticsView } from './components/AnalyticsView.tsx';
-import { SettingsView } from './components/SettingsView.tsx';
-import { CalendarView } from './components/CalendarView.tsx';
-import { FocusView } from './components/FocusView.tsx';
-import { TasksView } from './components/TasksView.tsx';
+const DashboardGrid = lazy(() => import('./components/DashboardGrid.tsx').then((module) => ({ default: module.DashboardGrid })));
+const HabitTrackerView = lazy(() => import('./components/HabitTrackerView.tsx').then((module) => ({ default: module.HabitTrackerView })));
+const GoalsView = lazy(() => import('./components/GoalsView.tsx').then((module) => ({ default: module.GoalsView })));
+const StudyPlannerView = lazy(() => import('./components/StudyPlannerView.tsx').then((module) => ({ default: module.StudyPlannerView })));
+const NotesView = lazy(() => import('./components/NotesView.tsx').then((module) => ({ default: module.NotesView })));
+const AnalyticsView = lazy(() => import('./components/AnalyticsView.tsx').then((module) => ({ default: module.AnalyticsView })));
+const SettingsView = lazy(() => import('./components/SettingsView.tsx').then((module) => ({ default: module.SettingsView })));
+const CalendarView = lazy(() => import('./components/CalendarView.tsx').then((module) => ({ default: module.CalendarView })));
+const FocusView = lazy(() => import('./components/FocusView.tsx').then((module) => ({ default: module.FocusView })));
+const TasksView = lazy(() => import('./components/TasksView.tsx').then((module) => ({ default: module.TasksView })));
 import { Menu, X, Sparkles, Flame, Plus } from 'lucide-react';
 import { MantisLogo } from './components/MantisLogo.tsx';
-import { seedDefaultData } from './db/dbService.ts';
 import { startPomodoro } from './db/focusService.ts';
 import { CommandPalette } from './components/CommandPalette.tsx';
 import { QuickCaptureModal } from './components/QuickCaptureModal.tsx';
@@ -53,7 +52,6 @@ export default function App() {
   };
 
   useEffect(() => {
-    seedDefaultData();
     const handleHashChange = () => setActiveTabState(getTabFromHash());
     window.addEventListener('hashchange', handleHashChange);
     if (!window.location.hash) window.history.replaceState(null, '', '#dashboard');
@@ -191,7 +189,15 @@ export default function App() {
 
       {/* Main Full-Page Content Viewport */}
       <main className="relative z-10 w-full flex-1 min-w-0 min-h-screen overflow-y-auto">
-        {renderMainContent()}
+        <Suspense
+          fallback={
+            <div className="flex min-h-[40vh] items-center justify-center">
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-cyan-400/30 border-t-cyan-400" />
+            </div>
+          }
+        >
+          {renderMainContent()}
+        </Suspense>
       </main>
       <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} onNavigate={navigateSearchResult} />
       <QuickCaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />

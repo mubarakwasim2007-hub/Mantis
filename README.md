@@ -19,6 +19,7 @@ A local-first productivity workspace for planning, staying focused, and keeping 
 
 - React 19 and TypeScript
 - Vite
+- Tauri 2 desktop shell
 - Tailwind CSS
 - Dexie.js and IndexedDB
 - FullCalendar
@@ -27,7 +28,7 @@ A local-first productivity workspace for planning, staying focused, and keeping 
 
 ## Run locally
 
-**Requirements:** Node.js and npm.
+**Requirements:** Node.js, npm, and the Rust toolchain required by Tauri.
 
 1. Clone the repository:
 
@@ -50,6 +51,12 @@ A local-first productivity workspace for planning, staying focused, and keeping 
 
 4. Open the local URL printed in your terminal (the project is configured to use port `3000`).
 
+To run the desktop application through Tauri:
+
+```bash
+npm run tauri dev
+```
+
 To create a production build:
 
 ```bash
@@ -66,7 +73,7 @@ Mantis stores app data in the browser's IndexedDB database on the device and bro
 
 ## Project status
 
-Mantis is a personal productivity project. Desktop packaging and other platform-specific builds are not included in the current setup.
+Mantis is a personal productivity project with a Tauri desktop shell and a browser-based development workflow.
 
 ## Repository
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Timer, Square, BookOpen, Target, RotateCcw } from 'lucide-react';
 import { db, ActiveFocusSession } from '../db/db';
@@ -38,7 +38,10 @@ function formatDuration(ms: number): string {
 export const FocusView: React.FC = () => {
   const subjects = useLiveQuery(() => db.subjects.toArray(), []) || [];
   const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
-  const sessions = useLiveQuery(() => db.focusSessions.orderBy('startTimestamp').reverse().toArray(), []) || [];
+  const sessions = useLiveQuery(
+    () => db.focusSessions.orderBy('startTimestamp').reverse().limit(8).toArray(),
+    []
+  ) || [];
   const [active, setActive] = useState<ActiveFocusSession | null>(null);
   const [now, setNow] = useState(Date.now());
   const [recoveryAvailable, setRecoveryAvailable] = useState(false);
@@ -48,6 +51,7 @@ export const FocusView: React.FC = () => {
   const [subjectId, setSubjectId] = useState('');
   const [activity, setActivity] = useState('');
   const [notes, setNotes] = useState('');
+  const completingRef = useRef(false);
 
   useEffect(() => {
     getActiveFocusSession().then((saved) => {
@@ -60,14 +64,24 @@ export const FocusView: React.FC = () => {
 
   useEffect(() => {
     if (!active) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(interval);
+    const refresh = () => setNow(Date.now());
+    const interval = window.setInterval(refresh, 1000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [active]);
 
   useEffect(() => {
     if (!active || active.mode !== 'pomodoro' || active.isPaused) return;
     const elapsed = getElapsedMs(active, now);
-    if (elapsed >= active.targetDurationMs) completeSession();
+    if (elapsed >= active.targetDurationMs && !completingRef.current) {
+      completingRef.current = true;
+      void completeSession().finally(() => {
+        completingRef.current = false;
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-hooks
   }, [now, active]);
 
@@ -194,24 +208,44 @@ export const FocusView: React.FC = () => {
     await db.focusSessions.clear();
   };
 
-  const todayMs = sessions
-    .filter((session) => session.sessionType === 'focus' && session.startTimestamp >= startOfDay())
-    .reduce((sum, session) => sum + session.durationMs, 0);
-  const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const weekMs = sessions.filter((session) => session.sessionType === 'focus' && session.startTimestamp >= weekStart).reduce((sum, session) => sum + session.durationMs, 0);
-  const monthMs = sessions.filter((session) => session.sessionType === 'focus' && session.startTimestamp >= monthStart.getTime()).reduce((sum, session) => sum + session.durationMs, 0);
-  const completedCount = sessions.filter((session) => session.sessionType === 'focus' && session.completed).length;
-  const targetProgress = dailyTarget > 0 ? Math.min(100, (todayMs / (dailyTarget * 60000)) * 100) : 0;
+  const focusSummary = useMemo(() => {
+    const nowMs = Date.now();
+    const dayStart = startOfDay();
+    const weekStart = nowMs - 7 * 24 * 60 * 60 * 1000;
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    let todayMs = 0;
+    let weekMs = 0;
+    let monthMs = 0;
+    let completedCount = 0;
+    const subjectMinutes = new Map<string, number>();
 
-  const subjectTotals = subjects.map((subject) => ({
-    subject,
-    minutes: sessions
-      .filter((session) => session.sessionType === 'focus' && session.subjectId === subject.id)
-      .reduce((sum, session) => sum + session.durationMs, 0),
-  })).filter((item) => item.minutes > 0).sort((a, b) => b.minutes - a.minutes);
+    sessions.forEach((session) => {
+      if (session.sessionType !== 'focus') return;
+      const duration = session.durationMs || 0;
+      if (session.startTimestamp >= dayStart) todayMs += duration;
+      if (session.startTimestamp >= weekStart) weekMs += duration;
+      if (session.startTimestamp >= monthStart.getTime()) monthMs += duration;
+      if (session.completed) completedCount++;
+      if (session.subjectId != null) {
+        const key = String(session.subjectId);
+        subjectMinutes.set(key, (subjectMinutes.get(key) || 0) + duration);
+      }
+    });
+
+    const subjectTotals = subjects
+      .map((subject) => ({
+        subject,
+        minutes: subjectMinutes.get(String(subject.id)) || 0,
+      }))
+      .filter((item) => item.minutes > 0)
+      .sort((a, b) => b.minutes - a.minutes);
+
+    return { todayMs, weekMs, monthMs, completedCount, subjectTotals };
+  }, [sessions, subjects]);
+  const { todayMs, weekMs, monthMs, completedCount, subjectTotals } = focusSummary;
+  const targetProgress = dailyTarget > 0 ? Math.min(100, (todayMs / (dailyTarget * 60000)) * 100) : 0;
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 md:px-8">

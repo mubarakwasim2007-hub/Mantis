@@ -47,6 +47,7 @@ export const StudyPlannerView: React.FC = () => {
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
   const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+  const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
 
   useEffect(() => {
     if (subjects.length > 0 && !subjectId) {
@@ -56,11 +57,19 @@ export const StudyPlannerView: React.FC = () => {
 
   useEffect(() => {
     if (!isTimerRunning) return;
-    const interval = setInterval(() => {
-      setSecondsElapsed((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isTimerRunning]);
+    const refresh = () => {
+      if (timerStartedAt !== null) {
+        setSecondsElapsed(Math.max(0, Math.floor((Date.now() - timerStartedAt) / 1000)));
+      }
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 1000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isTimerRunning, timerStartedAt]);
 
   const subjectMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -69,6 +78,14 @@ export const StudyPlannerView: React.FC = () => {
     });
     return map;
   }, [subjects]);
+
+  const taskMap = useMemo(() => {
+    const map = new Map<number, any>();
+    tasks.forEach((task: any) => {
+      if (typeof task.id === 'number') map.set(task.id, task);
+    });
+    return map;
+  }, [tasks]);
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task: any) => {
@@ -85,17 +102,32 @@ export const StudyPlannerView: React.FC = () => {
   }, [tasks, selectedSubject, statusFilter, searchQuery]);
 
   // Summary Metrics
-  const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t: any) => t.status === 'completed').length;
-  const inProgressTasks = tasks.filter((t: any) => t.status === 'in_progress').length;
-  const totalPlannedMins = tasks.reduce(
-    (acc: number, t: any) => acc + (Number(t.estimatedMinutes) || 0),
-    0
-  );
-  const totalActualMins = tasks.reduce(
-    (acc: number, t: any) => acc + (Number(t.actualMinutes) || 0),
-    0
-  );
+  const taskSummary = useMemo(() => {
+    let completedTasks = 0;
+    let inProgressTasks = 0;
+    let totalPlannedMins = 0;
+    let totalActualMins = 0;
+    tasks.forEach((task: any) => {
+      if (task.status === 'completed') completedTasks++;
+      if (task.status === 'in_progress') inProgressTasks++;
+      totalPlannedMins += Number(task.estimatedMinutes) || 0;
+      totalActualMins += Number(task.actualMinutes) || 0;
+    });
+    return {
+      totalTasks: tasks.length,
+      completedTasks,
+      inProgressTasks,
+      totalPlannedMins,
+      totalActualMins,
+    };
+  }, [tasks]);
+  const {
+    totalTasks,
+    completedTasks,
+    inProgressTasks,
+    totalPlannedMins,
+    totalActualMins,
+  } = taskSummary;
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,16 +160,25 @@ export const StudyPlannerView: React.FC = () => {
       setIsTimerRunning(false);
       setActiveTaskId(null);
       setSecondsElapsed(0);
+      setTimerStartedAt(null);
     }
     await db.tasks.delete(id);
   };
 
   const handleStartFocus = (taskId: number) => {
     if (activeTaskId === taskId) {
-      setIsTimerRunning(!isTimerRunning);
+      if (isTimerRunning) {
+        setSecondsElapsed(timerStartedAt === null ? secondsElapsed : Math.max(0, Math.floor((Date.now() - timerStartedAt) / 1000)));
+        setIsTimerRunning(false);
+        setTimerStartedAt(null);
+      } else {
+        setTimerStartedAt(Date.now() - secondsElapsed * 1000);
+        setIsTimerRunning(true);
+      }
     } else {
       setActiveTaskId(taskId);
       setSecondsElapsed(0);
+      setTimerStartedAt(Date.now());
       setIsTimerRunning(true);
     }
   };
@@ -145,7 +186,7 @@ export const StudyPlannerView: React.FC = () => {
   const handleLogFocusSession = async () => {
     if (!activeTaskId) return;
     const minsLogged = Math.max(1, Math.round(secondsElapsed / 60));
-    const targetTask: any = tasks.find((t: any) => t.id === activeTaskId);
+    const targetTask: any = taskMap.get(activeTaskId);
 
     if (targetTask) {
       await db.tasks.update(activeTaskId, {
@@ -167,6 +208,7 @@ export const StudyPlannerView: React.FC = () => {
     setIsTimerRunning(false);
     setSecondsElapsed(0);
     setActiveTaskId(null);
+    setTimerStartedAt(null);
   };
 
   const formatTimer = (secs: number) => {
@@ -188,7 +230,7 @@ export const StudyPlannerView: React.FC = () => {
     }
   };
 
-  const activeTask = tasks.find((t: any) => t.id === activeTaskId);
+  const activeTask = activeTaskId === null ? undefined : taskMap.get(activeTaskId);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">

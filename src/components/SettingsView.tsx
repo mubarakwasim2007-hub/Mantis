@@ -13,6 +13,7 @@ export const SettingsView: React.FC = () => {
   const [backupMessage, setBackupMessage] = useState('');
   const [backupFile, setBackupFile] = useState<File | null>(null);
   const [backupPreview, setBackupPreview] = useState<number | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
   const profile = useProfile();
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -25,16 +26,43 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleExport = async () => {
-    const backup = await createBackup();
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob); const link = document.createElement('a');
-    link.href = url; link.download = `mantis-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url);
-    setBackupMessage('Backup exported successfully.');
+    setBackupBusy(true);
+    setBackupMessage('Creating backup...');
+    try {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      const backup = await createBackup();
+      const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = `mantis-backup-${new Date().toISOString().slice(0, 10)}.json`; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setBackupMessage('Backup exported successfully.');
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : 'Backup export failed.');
+    } finally {
+      setBackupBusy(false);
+    }
   };
   const handleFile = async (file: File | null) => {
     if (!file) return; try { const parsed = validateBackup(JSON.parse(await file.text())); setBackupFile(file); setBackupPreview(Object.values(parsed.data).reduce((sum, records) => sum + records.length, 0)); setBackupMessage('Backup validated. Choose merge or replace.'); } catch (error) { setBackupMessage(error instanceof Error ? error.message : 'Backup validation failed.'); setBackupFile(null); setBackupPreview(null); }
   };
-  const handleImport = async (replace: boolean) => { if (!backupFile) return; if (replace && !window.confirm('Replace all local data with this backup?')) return; try { const parsed = validateBackup(JSON.parse(await backupFile.text())); const count = await restoreBackup(parsed, replace); setBackupMessage(`${count} records restored successfully.`); setBackupFile(null); setBackupPreview(null); } catch (error) { setBackupMessage(error instanceof Error ? error.message : 'Restore failed.'); } };
+  const handleImport = async (replace: boolean) => {
+    if (!backupFile) return;
+    if (replace && !window.confirm('Replace all local data with this backup?')) return;
+    setBackupBusy(true);
+    setBackupMessage(replace ? 'Replacing local data...' : 'Restoring backup...');
+    try {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      const parsed = validateBackup(JSON.parse(await backupFile.text()));
+      const count = await restoreBackup(parsed, replace);
+      setBackupMessage(`${count} records restored successfully.`);
+      setBackupFile(null);
+      setBackupPreview(null);
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : 'Restore failed.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
 
   const handleResetData = async () => {
     if (!resetConfirm) {
@@ -229,10 +257,10 @@ export const SettingsView: React.FC = () => {
           <h4 className="text-sm font-semibold text-white">Backup & Restore</h4>
           <p className="text-xs text-slate-400">Export your local data or restore a validated Mantis backup.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={handleExport} className="flex items-center gap-2 rounded-xl bg-cyan-500 px-3 py-2 text-xs font-bold text-slate-950"><Download className="h-3.5 w-3.5" /> Export backup</button>
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs text-slate-200"><Upload className="h-3.5 w-3.5" /> Choose backup<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => handleFile(e.target.files?.[0] || null)} /></label>
+            <button type="button" disabled={backupBusy} onClick={handleExport} className="flex items-center gap-2 rounded-xl bg-cyan-500 px-3 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"><Download className="h-3.5 w-3.5" /> {backupBusy ? 'Working...' : 'Export backup'}</button>
+            <label className={`flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs text-slate-200 ${backupBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}><Upload className="h-3.5 w-3.5" /> Choose backup<input type="file" accept="application/json,.json" disabled={backupBusy} className="hidden" onChange={(e) => handleFile(e.target.files?.[0] || null)} /></label>
           </div>
-          {backupPreview !== null && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300"><span>{backupPreview} records validated</span><button type="button" onClick={() => handleImport(false)} className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-emerald-200">Merge</button><button type="button" onClick={() => handleImport(true)} className="rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-rose-200">Replace</button></div>}
+          {backupPreview !== null && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300"><span>{backupPreview} records validated</span><button type="button" disabled={backupBusy} onClick={() => handleImport(false)} className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-emerald-200 disabled:cursor-not-allowed disabled:opacity-60">Merge</button><button type="button" disabled={backupBusy} onClick={() => handleImport(true)} className="rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-rose-200 disabled:cursor-not-allowed disabled:opacity-60">Replace</button></div>}
           {backupMessage && <p className="text-xs text-cyan-200">{backupMessage}</p>}
         </div>
 

@@ -4,43 +4,76 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db.ts';
 
 export const AnalyticsView: React.FC = () => {
-  const studySessions = useLiveQuery(() => db.studySessions.toArray(), []) || [];
-  const habits = useLiveQuery(() => db.habits.toArray(), []) || [];
-  const habitLogs = useLiveQuery(() => db.habitLogs.toArray(), []) || [];
-  const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
+  const analytics = useLiveQuery(async () => {
+    let totalFocusMinutes = 0;
+    const minutesByDate = new Map<string, number>();
+    await db.studySessions.each((session) => {
+      const minutes = session.minutesSpent || 0;
+      totalFocusMinutes += minutes;
+      minutesByDate.set(
+        session.date,
+        (minutesByDate.get(session.date) || 0) + minutes
+      );
+    });
 
-  // Compute total focus time in hours from actual IndexedDB study sessions
-  const totalFocusMinutes = studySessions.reduce((sum, s) => sum + (s.minutesSpent || 0), 0);
-  const totalFocusHours = Number((totalFocusMinutes / 60).toFixed(1));
+    let totalLogs = 0;
+    let completedLogs = 0;
+    await db.habitLogs.each((log) => {
+      totalLogs++;
+      if (log.completed) completedLogs++;
+    });
+    const [studySessionCount, habits] = await Promise.all([
+      db.studySessions.count(),
+      db.habits.toArray(),
+    ]);
 
-  // Compute habit completion rate from real logs
-  const totalLogs = habitLogs.length;
-  const completedLogs = habitLogs.filter((l) => l.completed).length;
-  const habitRate = totalLogs > 0 ? Math.round((completedLogs / totalLogs) * 100) : 0;
-
-  // Active longest streak from real habits
-  const activeStreak = habits.length > 0 ? Math.max(...habits.map((h) => h.currentStreak || 0), 0) : 0;
-
-  // Generate dynamic 7-day window ending today
-  const last7Days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    const dayLabel = d.toLocaleDateString([], { weekday: 'short' });
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const dayNum = String(d.getDate()).padStart(2, '0');
-    const dateStr = `${y}-${m}-${dayNum}`;
-
-    const minutes = studySessions
-      .filter((s) => s.date === dateStr)
-      .reduce((sum, s) => sum + (s.minutesSpent || 0), 0);
+    const last7Days = Array.from({ length: 7 }, (_, i) => {
+      const date = new Date();
+      date.setDate(date.getDate() - (6 - i));
+      const dayLabel = date.toLocaleDateString([], { weekday: 'short' });
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const dayNum = String(date.getDate()).padStart(2, '0');
+      const dateStr = `${y}-${m}-${dayNum}`;
+      const minutes = minutesByDate.get(dateStr) || 0;
+      return {
+        day: dayLabel,
+        hours: Number((minutes / 60).toFixed(1)),
+        dateStr,
+      };
+    });
 
     return {
-      day: dayLabel,
-      hours: Number((minutes / 60).toFixed(1)),
-      dateStr,
+      totalFocusHours: Number((totalFocusMinutes / 60).toFixed(1)),
+      studySessionCount,
+      totalLogs,
+      completedLogs,
+      habitRate: totalLogs > 0 ? Math.round((completedLogs / totalLogs) * 100) : 0,
+      activeStreak:
+        habits.length > 0
+          ? Math.max(...habits.map((habit) => habit.currentStreak || 0), 0)
+          : 0,
+      last7Days,
     };
-  });
+  }, []) || {
+    totalFocusHours: 0,
+    studySessionCount: 0,
+    totalLogs: 0,
+    completedLogs: 0,
+    habitRate: 0,
+    activeStreak: 0,
+    last7Days: [],
+  };
+
+  const {
+    totalFocusHours,
+    studySessionCount,
+    totalLogs,
+    completedLogs,
+    habitRate,
+    activeStreak,
+    last7Days,
+  } = analytics;
 
   const maxDailyHours = Math.max(...last7Days.map((d) => d.hours), 4.0);
 
@@ -63,7 +96,7 @@ export const AnalyticsView: React.FC = () => {
           </div>
           <p className="text-3xl font-extrabold text-white mt-2 font-mono">{totalFocusHours} hrs</p>
           <span className="text-xs text-slate-400 font-medium mt-1 inline-block">
-            {studySessions.length} recorded session{studySessions.length === 1 ? '' : 's'}
+            {studySessionCount} recorded session{studySessionCount === 1 ? '' : 's'}
           </span>
         </div>
 
